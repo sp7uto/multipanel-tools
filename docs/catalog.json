@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "devices": [
+    {
+      "id": "lilygo-t-display-s3",
+      "chipFamily": "ESP32-S3",
+      "repository": "sp7uto/pocket-terminal-LILYGO-T-Display-S3",
+      "centralInstallEnabled": false,
+      "reason": "Central artifacts and partitions not verified"
+    },
+    {
+      "id": "m5paper-v1.1",
+      "chipFamily": "ESP32",
+      "repository": "sp7uto/m5paper-multipanel",
+      "centralInstallEnabled": false,
+      "reason": "Build and hardware validation pending"
+    }
+  ]
+}
