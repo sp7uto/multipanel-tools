@@ -1,0 +1,59 @@
+name: Parallel firmware validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/validate-firmware.yml'
+      - 'scripts/validate_build.py'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: lilygo-t-display-s3
+            repository: sp7uto/pocket-terminal-LILYGO-T-Display-S3
+            ref: f7a58f482330d039b67a042a31dec68dcac914dd
+            env: lilygo-t-display-s3
+          - device: m5paper-v1.1
+            repository: sp7uto/m5paper-multipanel
+            ref: 2d5d365d45ee532c9c35b0f453b72fd5fc94aa6b
+            env: m5paper
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          path: firmware
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Build pinned firmware
+        working-directory: firmware
+        env:
+          TARGET: ${{ matrix.env }}
+          SOURCE: ${{ matrix.ref }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          pio run -e "$TARGET"
+      - name: Validate actual image and partitions
+        env:
+          TARGET: ${{ matrix.env }}
+          DEVICE: ${{ matrix.device }}
+          SOURCE: ${{ matrix.ref }}
+        run: python scripts/validate_build.py "firmware/.pio/build/$TARGET" --device "$DEVICE" --commit "$SOURCE" --output dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: validation-${{ matrix.device }}
+          path: dist/
+          if-no-files-found: error
