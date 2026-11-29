@@ -7,6 +7,9 @@ on:
       - 'scripts/validate_build.py'
 permissions:
   contents: read
+concurrency:
+  group: firmware-assets
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -57,3 +60,54 @@ jobs:
           name: validation-${{ matrix.device }}
           path: dist/
           if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: validation-*
+          path: ${{ runner.temp }}/validated
+      - name: Verify and publish validated assets
+        env:
+          VALIDATED: ${{ runner.temp }}/validated
+        run: |
+          set -eu
+          python - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["VALIDATED"])
+          for device,commit in [
+            ("lilygo-t-display-s3","f7a58f482330d039b67a042a31dec68dcac914dd"),
+            ("m5paper-v1.1","2d5d365d45ee532c9c35b0f453b72fd5fc94aa6b")]:
+              p=root/("validation-"+device)
+              report=json.loads((p/"build-report.json").read_text())
+              assert report["device"]==device and report["sourceCommit"]==commit
+              assert report["buildValidated"] is True and report["centralInstallEnabled"] is False
+              assert set(report["sha256"])=={"firmware.bin","partitions.bin","bootloader.bin"}
+              for name,digest in report["sha256"].items():
+                  assert hashlib.sha256((p/name).read_bytes()).hexdigest()==digest
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin web-installer-assets; then
+            git fetch origin refs/heads/web-installer-assets
+            git checkout -B web-installer-assets FETCH_HEAD
+          else
+            git checkout --orphan web-installer-assets
+            git rm -rf .
+          fi
+          mkdir -p firmware
+          for device in lilygo-t-display-s3 m5paper-v1.1; do
+            mkdir -p "firmware/$device"
+            cp "$VALIDATED/validation-$device/"* "firmware/$device/"
+          done
+          git add -f firmware/
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish validated firmware assets from run $GITHUB_RUN_ID"
+            git push origin HEAD:refs/heads/web-installer-assets
+          fi
