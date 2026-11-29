@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+*.log
+*.bin
+*.img
+*.dump
+*-profile-v1.json
+*.private.json
+backups/
+secrets/
