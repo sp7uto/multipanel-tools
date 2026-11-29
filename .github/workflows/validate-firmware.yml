@@ -55,6 +55,28 @@ jobs:
           DEVICE: ${{ matrix.device }}
           SOURCE: ${{ matrix.ref }}
         run: python scripts/validate_build.py "firmware/.pio/build/$TARGET" --device "$DEVICE" --commit "$SOURCE" --output dist
+      - name: Assemble first-install image for M5Paper
+        if: matrix.device == 'm5paper-v1.1'
+        run: |
+          set -eu
+          python -m pip install esptool==4.8.1
+          BOOTAPP="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+          test -s "$BOOTAPP"
+          python -m esptool --chip esp32 merge_bin -o dist/full-install.bin --flash_mode keep --flash_freq keep --flash_size keep 0x1000 dist/bootloader.bin 0x8000 dist/partitions.bin 0xe000 "$BOOTAPP" 0x10000 dist/firmware.bin
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("dist")
+          b=(p/"full-install.bin").read_bytes()
+          assert 0x10000<len(b)<=16*1024*1024
+          for name,offset in [("bootloader.bin",0x1000),("partitions.bin",0x8000),("firmware.bin",0x10000)]:
+              data=(p/name).read_bytes()
+              assert b[offset:offset+len(data)]==data
+          m=json.loads((p/"build-report.json").read_text())
+          m["sha256"]["full-install.bin"]=hashlib.sha256(b).hexdigest()
+          m["fullInstallOffset"]=0
+          m["fullInstallBytes"]=len(b)
+          (p/"build-report.json").write_text(json.dumps(m,indent=2)+"\n")
+          PY
       - uses: actions/upload-artifact@v6
         with:
           name: validation-${{ matrix.device }}
@@ -88,7 +110,7 @@ jobs:
               report=json.loads((p/"build-report.json").read_text())
               assert report["device"]==device and report["sourceCommit"]==commit
               assert report["buildValidated"] is True and report["centralInstallEnabled"] is False
-              assert set(report["sha256"])=={"firmware.bin","partitions.bin","bootloader.bin"}
+              assert set(report["sha256"])==({"firmware.bin","partitions.bin","bootloader.bin","full-install.bin"} if device=="m5paper-v1.1" else {"firmware.bin","partitions.bin","bootloader.bin"})
               for name,digest in report["sha256"].items():
                   assert hashlib.sha256((p/name).read_bytes()).hexdigest()==digest
           PY
