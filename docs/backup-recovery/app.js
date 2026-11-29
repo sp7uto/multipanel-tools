@@ -13,7 +13,7 @@ function controls(){
  for(const id of ["device","baud","file1","file2","confirm"])$(id).disabled=busy;
  $("backup").disabled=busy||!usb;
  for(const id of ["save1","save2","report"])$(id).disabled=busy||!backup;
- $("install").disabled=busy||!usb||!image||$("device").value!=="m5paper-v1.1"||!$("confirm").checked||!$("file1").files.length||!$("file2").files.length;
+ $("install").disabled=true; // Block first-install until repeated-read failure is resolved.
 }
 function download(data,name,type="application/octet-stream"){const u=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);}
 async function fetchOk(url){const r=await fetch(url,{cache:"no-store"});check(r.ok,"HTTP "+r.status);return r;}
@@ -75,7 +75,8 @@ $("backup").onclick=()=>withDevice(async(loader,device,chip)=>{
 });
 for(const n of [1,2])$("save"+n).onclick=()=>{if(backup)download(backup["b"+n],backup.meta.device+"-factory-"+n+".bin")};
 $("report").onclick=()=>{if(backup)download(JSON.stringify(backup.meta,null,2)+"\n",backup.meta.device+"-backup-report.json","application/json")};
-$("install").onclick=()=>withDevice(async(loader,device)=>{
+$("install").onclick=()=>{status("First install temporarily blocked — validate native backups first.");};
+async function suspendedInstall(loader,device){
  check(device==="m5paper-v1.1"&&image&&$("confirm").checked,"Installation not permitted");
  const a=$("file1").files[0],b=$("file2").files[0];check(a?.size===SIZE&&b?.size===SIZE,"Two saved 16 MiB BIN files required");
  const h1=await sha(await a.arrayBuffer()),h2=await sha(await b.arrayBuffer());check(h1===h2,"Backup hashes differ");
@@ -92,6 +93,6 @@ $("install").onclick=()=>withDevice(async(loader,device)=>{
  check(await sha(rb)===image.hash,"Installed image readback mismatch; use recovery procedure");
  status("INSTALL_OK — image readback SHA-256 verified");$("log").textContent+="\nINSTALL_OK=1\nSHA256="+image.hash+"\n";
  await loader.after("hard_reset");
-});
+}
 $("device").onchange=()=>{backup=null;controls()};for(const id of ["file1","file2","confirm"])$(id).onchange=controls;
 controls();loadImage();
