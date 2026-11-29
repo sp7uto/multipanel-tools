@@ -58,6 +58,9 @@
   "sha256": {
     "partitions.bin": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
     "bootloader.bin": "a23f2db3a09e9df581a397ade210cce2224b593f8ae563a28f75b5b9795f30b3",
-    "firmware.bin": "c84581c0b101cfb8bcfe22e60f22211c59de1f3c25dce2016acf3bac3dbee7c1"
-  }
+    "firmware.bin": "c84581c0b101cfb8bcfe22e60f22211c59de1f3c25dce2016acf3bac3dbee7c1",
+    "full-install.bin": "163b3136e9311573d1177e1f3000c6ca902f4fa9bf7df3cc736c52754431c04e"
+  },
+  "fullInstallOffset": 0,
+  "fullInstallBytes": 1078480
 }
