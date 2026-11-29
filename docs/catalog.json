@@ -5,15 +5,23 @@
       "id": "lilygo-t-display-s3",
       "chipFamily": "ESP32-S3",
       "repository": "sp7uto/pocket-terminal-LILYGO-T-Display-S3",
-      "centralInstallEnabled": false,
-      "reason": "Central artifacts and partitions not verified"
+      "centralInstallEnabled": true,
+      "reason": "Experimental app-only update from existing v0.3.0; matching full backups and live partition table required; hardware test pending",
+      "buildValidated": true,
+      "hardwareValidated": false,
+      "sourceCommit": "f7a58f482330d039b67a042a31dec68dcac914dd",
+      "reportUrl": "https://raw.githubusercontent.com/sp7uto/multipanel-tools/web-installer-assets/firmware/lilygo-t-display-s3/build-report.json"
     },
     {
       "id": "m5paper-v1.1",
       "chipFamily": "ESP32",
       "repository": "sp7uto/m5paper-multipanel",
       "centralInstallEnabled": false,
-      "reason": "Build and hardware validation pending"
+      "reason": "Read-only diagnostics and app download; first installation disabled until hardware validation",
+      "buildValidated": true,
+      "hardwareValidated": false,
+      "sourceCommit": "2d5d365d45ee532c9c35b0f453b72fd5fc94aa6b",
+      "reportUrl": "https://raw.githubusercontent.com/sp7uto/multipanel-tools/web-installer-assets/firmware/m5paper-v1.1/build-report.json"
     }
   ]
 }
