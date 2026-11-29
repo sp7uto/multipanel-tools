@@ -9,3 +9,5 @@ node_modules/
 *.private.json
 backups/
 secrets/
+
+*-profile-v2.json
