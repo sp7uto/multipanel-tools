@@ -8,9 +8,9 @@ If the first installation fails, stop. For an unencrypted M5Paper with secure bo
 
 ```powershell
 python -m esptool --chip esp32 --port COMx flash_id
-python -m esptool --chip esp32 --port COMx --baud 115200 write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 m5paper-v1.1-factory-1.bin
-python -m esptool --chip esp32 --port COMx --baud 115200 read_flash 0x0 0x1000000 restore-check.bin
+python -m esptool --chip esp32 --port COMx --baud 115200 --after no_reset write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 m5paper-v1.1-factory-1.bin
+python -m esptool --chip esp32 --port COMx --baud 115200 --after no_reset read_flash 0x0 0x1000000 restore-check.bin
 Get-FileHash m5paper-v1.1-factory-1.bin,restore-check.bin -Algorithm SHA256
 ```
 
-Recovery must be verified on hardware; no successful restore is claimed yet. Stop on any error or hash mismatch. No eFuse writes or forced security bypass.
+Only after matching readback, reset the device normally. Recovery must be verified on hardware; no successful restore is claimed yet. Stop on any error or hash mismatch. No eFuse writes or forced security bypass.
