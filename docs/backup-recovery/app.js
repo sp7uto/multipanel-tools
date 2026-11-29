@@ -40,18 +40,30 @@ async function readRange(loader,start,length,label){
 }
 async function withDevice(action){
  if(busy)return;busy=true;controls();progress(0);let transport,port,loader;
- const device=$("device").value,baud=Number($("baud").value);
+ const device=$("device").value,baud=115200;
+ let connectTimer;
  try{
  port=await navigator.serial.requestPort();
  const {ESPLoader,Transport}=await import("https://unpkg.com/esptool-js@0.7.0/bundle.js");
  transport=new Transport(port,true);const log=$("log");
  loader=new ESPLoader({transport,baudrate:baud,terminal:{clean:()=>log.textContent="",writeLine:s=>log.textContent+=s+"\n",write:s=>log.textContent+=s}});
- status("Connecting / Łączenie");
- const chip=String(await loader.main());check(devices[device].test(chip),"Wrong chip: "+chip);
- const size=await loader.detectFlashSize();check(size==="16MB","Expected 16MB, got "+size);
+ status("CONNECT: 115200 — synchronizacja i stub RAM");
+ connectTimer=setTimeout(()=>{status("CONNECT: brak odpowiedzi po 45 s. Zamknij kartę, odłącz USB i spróbuj ponownie. Zapis flash nie został rozpoczęty.");},45000);
+ const chip=String(await loader.main());
+ clearTimeout(connectTimer);
+ check(devices[device].test(chip),"Wrong chip: "+chip);
+ log.textContent+="\nCHIP_OK="+chip+"\n";
+ status("FLASH_ID: odczyt pojemności");
+ const id=await loader.readFlashId();
+ check(Number.isInteger(id)&&((id>>>16)&255)===0x18,"Expected 16 MiB JEDEC capacity, got 0x"+Number(id).toString(16));
+ log.textContent+="FLASH_ID=0x"+id.toString(16)+"\nFLASH_SIZE=16777216\n";
+ status("READ_TEST: 4096 bytes at 0x8000");
+ const test=await loader.readFlash(0x8000,4096);
+ check(test instanceof Uint8Array&&test.length===4096,"Partition read test failed");
+ log.textContent+="READ_TEST_OK=1\n";
  await action(loader,device,chip);
  }catch(e){status("STOP / Przerwano: "+e.message);$("log").textContent+="\nSTOP: "+e.message+"\n";}
- finally{if(transport)try{await transport.disconnect()}catch(e){}else if(port?.readable)try{await port.close()}catch(e){}busy=false;controls();}
+ finally{clearTimeout(connectTimer);if(transport)try{await transport.disconnect()}catch(e){}else if(port?.readable)try{await port.close()}catch(e){}busy=false;controls();}
 }
 $("backup").onclick=()=>withDevice(async(loader,device,chip)=>{
  backup=null;const b1=await readRange(loader,0,SIZE,"Backup 1/2"),b2=await readRange(loader,0,SIZE,"Backup 2/2");
