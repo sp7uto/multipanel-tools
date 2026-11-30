@@ -2,7 +2,7 @@
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M5Paper v0.5.3.4 — USB preflight</title><link rel="stylesheet" href="../../style.css">
 <body><nav><a href="../">Programator / Installer</a><a href="../../">Start / Home</a></nav>
 <h1>M5Paper v1.1 — METEO update / rollback</h1>
-<p>METEO Update v0.1 · v0.5.3.4 ↔ v0.6.0 · controlled cross-version test · PILOT — APP ONLY / TYLKO APLIKACJA</p>
+<p>METEO Update v0.2 · v0.5.3.4 ↔ v0.6.0 · controlled cross-version test · PILOT — APP ONLY / TYLKO APLIKACJA</p>
 <p>Test aktualizacji METEO i powrotu do v0.5.3.4. Tylko app0, zachowaj kopie i odzyskiwanie PowerShell. / Controlled cross-version update and rollback, app0 only. Keep backups and native recovery.</p>
 <p>Chrome / Edge · zamknij inne programy korzystające z USB / close other USB tools.</p>
 <label>Prędkość / Speed <select id="baud"><option value="460800">460800 (accepted)</option></select></label>
@@ -164,14 +164,33 @@ function otaCrc(b){
  return (~c)>>>0;
 }
 function selectedApp0(a,b){
- let seqs=[];
- for(const x of [a,b]){
-  const d=new DataView(x.buffer,x.byteOffset,x.byteLength),seq=d.getUint32(0,true),state=d.getUint32(24,true),crc=d.getUint32(28,true);
-  if(x.subarray(0,32).every(v=>v===255))continue;
-  check(seq>0&&seq!==0xffffffff&&crc===otaCrc(x)&&(state===2||state===0xffffffff),"Unsupported OTA state; no write");
-  seqs.push(seq);
+ const candidates=[];
+ const hex32=n=>"0x"+(n>>>0).toString(16).padStart(8,"0");
+ for(const [i,x] of [a,b].entries()){
+  check(x.length===4096,"Invalid OTA sector length");
+  const d=new DataView(x.buffer,x.byteOffset,x.byteLength);
+  const seq=d.getUint32(0,true),state=d.getUint32(24,true),crc=d.getUint32(28,true);
+  const calculated=otaCrc(x);
+  // ESP-IDF v4.4.7 bootloader_common_ota_select_valid:
+  // erased sequence, INVALID/ABORTED state or mismatched CRC are excluded.
+  const valid=seq!==0xffffffff&&state!==3&&state!==4&&crc===calculated;
+  line("OTA_ENTRY_"+i+"_SEQ="+hex32(seq));
+  line("OTA_ENTRY_"+i+"_STATE="+hex32(state));
+  line("OTA_ENTRY_"+i+"_CRC="+hex32(crc));
+  line("OTA_ENTRY_"+i+"_CRC_CALC="+hex32(calculated));
+  line("OTA_ENTRY_"+i+"_VALID="+Number(valid));
+  if(valid)candidates.push({i,seq,state});
  }
- check(!seqs.length||Math.max(...seqs)%2===1,"OTA1 selected; write blocked");
+ // Deliberately stricter than fallback boot logic: require a valid explicit
+ // selection, stable state and unambiguous highest sequence.
+ check(candidates.length>0,"No valid OTA selection; write blocked");
+ candidates.sort((a,b)=>b.seq-a.seq);
+ const active=candidates[0];
+ check(candidates.length===1||candidates[1].seq!==active.seq,"Ambiguous OTA sequence; write blocked");
+ check(active.seq>0&&(active.state===2||active.state===0xffffffff),"Unstable OTA selection; write blocked");
+ const slot=(active.seq-1)%2;
+ line("OTA_ACTIVE_ENTRY="+active.i);line("OTA_ACTIVE_SLOT="+slot);
+ check(slot===0,"OTA1 selected; write blocked");
  return true;
 }
 function requestWriteApproval(port){
@@ -202,7 +221,7 @@ function requestWriteApproval(port){
 $("run").onclick=async()=>{
  if(busy||requiresReload||!$("consent").checked)return;busy=true;controls();log.textContent="";
  const version=$("lib").value,baud=Number($("baud").value);
- line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB METEO UPDATE v0.1");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("SERIAL_BUFFER_BYTES=65536");line("TRAILING_DIGEST_CONSUME=1");line("CLOSE_METHOD=releaseLock");line("FULL_ERASE_USED=0");
+ line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB METEO UPDATE v0.2");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("SERIAL_BUFFER_BYTES=65536");line("TRAILING_DIGEST_CONSUME=1");line("CLOSE_METHOD=releaseLock");line("FULL_ERASE_USED=0");
  let port,transport,loader,passed=false,writeStarted=false,writeVerified=false;
  const mode=$("mode").value;let previous;
  let reference; $("progress").value=0;
@@ -247,7 +266,8 @@ $("run").onclick=async()=>{
   check(/^[0-9a-f]{32}$/.test(liveMD5)&&liveMD5===sourceMD5,"Installed source MD5 mismatch");
   const repeatMD5=await stage("APP_FULL_MD5_REPEAT",()=>loader.flashMd5sum(0x10000,previous.length));
   check(repeatMD5===liveMD5,"Repeated full device MD5 mismatch");
-  line("APP_BYTES="+reference.length);
+  line("SOURCE_APP_BYTES="+previous.length);
+  line("TARGET_APP_BYTES="+reference.length);
   line("APP_MD5_MATCH=1");
   const ota0=await read(loader,0xe000,4096,"OTADATA_0"),ota1=await read(loader,0xf000,4096,"OTADATA_1");
   check(selectedApp0(ota0,ota1),"Cannot verify boot slot");line("OTA0_SELECTED_OK=1");
