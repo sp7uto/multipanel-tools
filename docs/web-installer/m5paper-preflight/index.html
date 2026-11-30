@@ -2,7 +2,7 @@
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M5Paper v0.5.3.4 — USB preflight</title><link rel="stylesheet" href="../../style.css">
 <body><nav><a href="../">Programator / Installer</a><a href="../../">Start / Home</a></nav>
 <h1>M5Paper v1.1 — Web Serial preflight</h1>
-<p>Preflight v0.4 · firmware v0.5.3.4 · 15/15 hardware acceptance · READ ONLY / TYLKO ODCZYT</p>
+<p>Preflight v0.5 · firmware v0.5.3.4 · 15/15 hardware acceptance · READ ONLY / TYLKO ODCZYT</p>
 <p>Test synchronizacji, identyfikacji i krótkich odczytów. Nie kasuje ani nie zapisuje flash. / Tests connection, identification and short reads. No flash erase or write.</p>
 <p>Chrome / Edge · zamknij inne programy korzystające z USB / close other USB tools.</p>
 <label>Prędkość / Speed <select id="baud"><option value="115200">115200 (recommended)</option><option value="460800">460800 (experimental)</option></select></label>
@@ -39,8 +39,13 @@ async function closePort(transport,port){
  if(!port)return;
  if(!port.readable&&!port.writable)return;
  if(port.readable?.locked){
-  check(transport?.reader,"Serial reader unavailable");
-  await bounded(()=>transport.reader.cancel(),3000,"READER_CANCEL");
+  const reader=transport?.reader;
+  check(reader&&typeof reader.releaseLock==="function","Serial reader unavailable");
+  // Pending read rejects on releaseLock; v0.7.1 readLoop exits on TypeError.
+  // Avoid reader.cancel(), which stalled on the physical CP210x session.
+  reader.releaseLock();
+  line("READER_RELEASE_OK=1");
+  await Promise.resolve();
  }
  const start=Date.now();
  while(port.readable?.locked||port.writable?.locked){
@@ -79,7 +84,7 @@ async function readChunks(loader,start,size,label){
 $("run").onclick=async()=>{
  if(busy)return;busy=true;controls();log.textContent="";
  const version=$("lib").value,baud=Number($("baud").value);
- line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB PREFLIGHT v0.4");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("SERIAL_BUFFER_BYTES=65536");line("TRAILING_DIGEST_CONSUME=1");line("FLASH_WRITE_USED=0");
+ line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB PREFLIGHT v0.5");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("SERIAL_BUFFER_BYTES=65536");line("TRAILING_DIGEST_CONSUME=1");line("CLOSE_METHOD=releaseLock");line("FLASH_WRITE_USED=0");
  let port,transport,loader,passed=false;
  try{
   port=await navigator.serial.requestPort();
