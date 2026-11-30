@@ -7,7 +7,7 @@
 <p>Chrome / Edge · zamknij inne programy korzystające z USB / close other USB tools.</p>
 <label>Prędkość / Speed <select id="baud"><option value="115200">115200 (recommended)</option></select></label>
 <label>Biblioteka / Library <select id="lib"><option value="0.7.1">esptool-js 0.7.1</option></select></label>
-<label>multipanel-v0.5.3.4-app.bin <input id="app" type="file" accept=".bin"></label><button id="run" disabled>Weryfikuj aplikację / Verify app (no write)</button><progress id="progress" max="100" value="0"></progress>
+<label>MAC urządzenia / Device MAC <input id="mac" placeholder="00:00:00:00:00:00" autocomplete="off"></label><label>multipanel-v0.5.3.4-app.bin <input id="app" type="file" accept=".bin"></label><button id="run" disabled>Weryfikuj aplikację / Verify app (no write)</button><progress id="progress" max="100" value="0"></progress>
 <button id="copy">Kopiuj raport / Copy report</button>
 <p id="status" role="status"></p><pre id="log" role="log"></pre>
 <p>Jeśli odczyt przestanie odpowiadać, skopiuj raport, zamknij kartę i zresetuj M5Paper. / If read stalls, copy the log, close this tab and reset the device.</p>
@@ -29,7 +29,7 @@ function validateTable(b){
  check(d.getUint16(expected.length*32,true)===0xebeb||d.getUint16(expected.length*32,true)===0xffff,"Unexpected additional partition");
 }
 let busy=false,requiresReload=false;
-function controls(){for(const id of ["baud","lib","app"])$(id).disabled=busy||requiresReload||!navigator.serial; $("run").disabled=busy||requiresReload||!navigator.serial||!$("app").files.length;}
+function controls(){for(const id of ["baud","lib","app","mac"])$(id).disabled=busy||requiresReload||!navigator.serial; $("run").disabled=busy||requiresReload||!navigator.serial||!$("app").files.length||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test($("mac").value.trim());}
 async function bounded(fn,ms,label){
  let timer;
  try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+" timeout; close tab and reconnect USB")),ms);})]);}
@@ -101,7 +101,7 @@ $("run").onclick=async()=>{
   loader=new lib.ESPLoader({transport,baudrate:baud,romBaudrate:115200,serialOptions:{bufferSize:65536},terminal:{clean:()=>{},writeLine:s=>line(s),write:s=>{log.textContent+=s}}});
   const chip=String(await stage("CONNECT",()=>loader.main()));
   line("CHIP="+chip);check(/^ESP32-D0WDQ6-V3\b/.test(chip),"Wrong chip");
-  check(/MAC:\s*3c:61:05:09:11:a8/i.test(log.textContent),"Wrong device MAC");
+  check(log.textContent.toLowerCase().includes("mac: "+$("mac").value.trim().toLowerCase()),"Wrong device MAC");
   line("DEVICE_MAC_OK=1");
   const id=await stage("FLASH_ID",()=>loader.readFlashId());
   line("FLASH_ID=0x"+Number(id).toString(16));check(Number.isInteger(id)&&((id>>>16)&255)===0x18,"Expected 16 MiB");
@@ -144,6 +144,6 @@ $("run").onclick=async()=>{
 };
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText(log.textContent);}catch(e){status.textContent="Select and copy the report manually / zaznacz raport i skopiuj.";}};
 status.textContent=navigator.serial?"Ready / Gotowy":"Web Serial unavailable — Chrome or Edge required";
-$("app").addEventListener("change",controls);
+$("app").addEventListener("change",controls);$("mac").addEventListener("input",controls);
 controls();
 </script></body></html>
