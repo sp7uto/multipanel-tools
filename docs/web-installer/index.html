@@ -1,1 +1,356 @@
-<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Web Installer · MultiPanel Tools</title><link rel="stylesheet" href="../style.css"><body><nav><a href="../">Home / Start</a><a href="../config-generator/">Configuration / Konfiguracja</a><a href="https://github.com/sp7uto/multipanel-tools/wiki">Wiki</a></nav><h1>MultiPanel Web Installer</h1><section><h2>M5Paper v1.1 — MultiPanel v0.5.3.4</h2><p><strong>Akceptacja sprzętowa / Hardware accepted:</strong> 460800 baud, app-only same-image reflash, compression, MD5, protected flash verified. / Ponowny zapis tego samego obrazu, bez pełnego kasowania.</p><p><a href="m5paper-write-pilot/">Programuj aplikację v0.5.3.4 / Reflash accepted app</a> · <a href="m5paper-fast-verify/">Szybka weryfikacja / Fast verify</a> · <a href="m5paper-preflight/">Test USB / Read-only preflight</a></p><p>Wymagany lokalny BIN z <a href="https://github.com/sp7uto/m5paper-multipanel/actions/runs/46325914725/artifacts/15336117285">zaakceptowanego ZIP / accepted ZIP</a> i kopie zapasowe. Inne wersje oraz pierwsza instalacja pozostają zablokowane. / Local accepted BIN and backups required; other versions and first installation blocked.</p><p><a href="https://github.com/sp7uto/multipanel-tools/blob/main/docs/m5paper-web-write-acceptance-v0.2.md">Raport akceptacji / Hardware acceptance report</a></p></section><section><h2>Backup &amp; Recovery</h2><p>Read-only backup tools; M5Paper first installation and full erase remain blocked. / Narzędzia kopii; pierwsza instalacja i pełne kasowanie M5Paper pozostają zablokowane.</p><a href="../backup-recovery/">Otwórz / Open Backup &amp; Recovery</a></section><h2>LilyGO Pocket Terminal — v0.3.0</h2><p>Chrome / Edge · Windows USB · experimental.</p><label>Urządzenie / Device<select id="device"><option value="lilygo-t-display-s3">LilyGO T-Display S3 1.9 non-touch</option></select></label><p id="status" role="status">Checking assets…</p><pre id="report"></pre><button id="download" disabled>Pobierz aplikację / Download app BIN</button><button id="probe" disabled>Odczyt układu i partycji / Read chip and partitions (no flash write)</button><section><h2>Aktualizacja / Update</h2><p>Only existing Pocket Terminal v0.3.0 on exact non-touch board. Application only at 0x10000. / Wyłącznie działający Pocket Terminal v0.3.0, dokładny model bez dotyku. Tylko aplikacja.</p><label>Kopia flash 1 / Full flash backup 1<input id="backup1" type="file" accept=".bin"></label><label>Kopia flash 2 / Full flash backup 2<input id="backup2" type="file" accept=".bin"></label><label><input id="confirm" type="checkbox">Potwierdzam właściwy model, działające v0.3.0, kopie z tego urządzenia oraz kopię konfiguracji. / I confirm exact board, working v0.3.0, backups of this device and configuration backup.</label><button id="write" disabled>Programuj / Update app (no full erase)</button></section><pre id="log" role="log"></pre><p><a href="https://sp7uto.github.io/pocket-terminal-LILYGO-T-Display-S3/">Existing LilyGO installer / Dotychczasowy instalator</a></p><script type="module" src="app.js"></script></body></html>
+<!doctype html>
+<html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MultiPanel Web Flasher</title><link rel="stylesheet" href="../style.css">
+<body><nav><a href="../">Start / Home</a><a href="../backup-recovery/">Backup &amp; Recovery</a><a href="../config-generator/">Configuration</a><a href="https://github.com/sp7uto/multipanel-tools/wiki">Wiki</a></nav>
+<h1>MultiPanel Web Flasher v1.0</h1>
+<p>Automatyczna dystrybucja firmware / Automatic firmware delivery · APP ONLY · Chrome / Edge</p>
+<label>Urządzenie / Device <select id="device"><option value="m5paper-v1.1">M5Paper v1.1 — MultiPanel</option><option value="lilygo-t-display-s3">LilyGO T-Display S3 — Pocket Terminal</option></select></label>
+<label>Wersja / Firmware <select id="target" disabled></select></label>
+<button id="reload">Odśwież listę / Refresh list</button>
+<p id="asset-status" role="status">Loading catalog…</p><pre id="asset-info"></pre>
+<label>Prędkość / Speed <select id="baud"><option value="460800">460800 (accepted)</option></select></label>
+<label>Biblioteka / Library <select id="lib"><option value="0.7.1">esptool-js 0.7.1</option></select></label>
+<label>MAC urządzenia / Device MAC <input id="mac" placeholder="00:00:00:00:00:00" autocomplete="off"></label>
+<p>MAC zostanie zapamiętany w tej przeglądarce po poprawnej identyfikacji. / MAC remembered locally after device verification.</p>
+<label><input id="consent" type="checkbox">Mam sprawdzone kopie zapasowe i możliwość odzyskania przez PowerShell/esptool. / I have verified backups and native recovery.</label>
+<button id="run" disabled>1. Sprawdź urządzenie / Check device</button><progress id="progress" max="100" value="0"></progress>
+<button id="copy">Kopiuj raport / Copy report</button>
+<p id="status" role="status"></p>
+<section id="approval" hidden style="border:2px solid #c98726;padding:16px;margin:16px 0;border-radius:8px" aria-labelledby="approval-title">
+<h2 id="approval-title">Kontrole OK — potwierdź zapis / Checks passed — confirm write</h2>
+<p><span id="target-label"></span>. Adres 0x10000. Bez pełnego kasowania / no full erase.</p>
+<p>Nie odłączaj USB podczas zapisu. Potwierdzenie wygasa po 90 sekundach. / Do not disconnect during write. Approval expires after 90 seconds.</p>
+<button type="button" id="approve" disabled>2. PROGRAMUJ APLIKACJĘ / WRITE APP</button>
+<button type="button" id="reject" disabled>Anuluj / Cancel</button>
+</section><pre id="log" role="log"></pre>
+<p>Podczas zapisu nie zamykaj karty ani nie odłączaj USB. W razie błędu zapisu nie resetuj urządzenia automatycznie; użyj sprawdzonego odzyskiwania PowerShell. / Never disconnect or close while writing. On write failure use native recovery.</p>
+<p><a href="https://github.com/sp7uto/m5paper-multipanel/blob/main/docs/test-v0.5.3.4.md">Hardware acceptance / Raport 15/15</a> · <a href="m5paper-runtime-log/">Monitor USB / Runtime log</a></p>
+<script type="module">
+const $=id=>document.getElementById(id);
+const log=$("log"), status=$("status");
+const line=s=>{log.textContent+=s+"\n"};
+const check=(v,msg)=>{if(!v)throw Error(msg)};
+const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");
+function md5(input){
+ const n=input.length, padded=Math.ceil((n+9)/64)*64;
+ const bytes=new Uint8Array(padded);bytes.set(input);bytes[n]=128;
+ const dv=new DataView(bytes.buffer);
+ dv.setUint32(padded-8,(n*8)>>>0,true);dv.setUint32(padded-4,Math.floor(n/536870912),true);
+ const k=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*4294967296)>>>0);
+ const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];
+ let a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;
+ for(let off=0;off<padded;off+=64){
+  let a=a0,b=b0,c=c0,d=d0;
+  for(let i=0;i<64;i++){
+   let f,g;
+   if(i<16){f=(b&c)|(~b&d);g=i;}
+   else if(i<32){f=(d&b)|(~d&c);g=(5*i+1)%16;}
+   else if(i<48){f=b^c^d;g=(3*i+5)%16;}
+   else{f=c^(b|~d);g=(7*i)%16;}
+   const x=(a+f+k[i]+dv.getUint32(off+4*g,true))|0;
+   const s=shifts[(i>>>4)*4+(i%4)];
+   [a,b,c,d]=[d,(b+((x<<s)|(x>>>(32-s))))|0,b,c];
+  }
+  a0=(a0+a)|0;b0=(b0+b)|0;c0=(c0+c)|0;d0=(d0+d)|0;
+ }
+ const out=new Uint8Array(16),v=new DataView(out.buffer);
+ [a0,b0,c0,d0].forEach((x,i)=>v.setUint32(i*4,x,true));
+ return Array.from(out,x=>x.toString(16).padStart(2,"0")).join("");
+}
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+const expected=[ [1,2,0x9000,0x5000],[1,0,0xe000,0x2000],[0,16,0x10000,0x640000],[0,17,0x650000,0x640000],[1,130,0xc90000,0x360000],[1,3,0xff0000,0x10000] ];
+function validateTable(b){
+ const d=new DataView(b.buffer,b.byteOffset,b.byteLength);
+ for(let i=0;i<expected.length;i++){
+  const off=i*32, e=expected[i];
+  check(d.getUint16(off,true)===0x50aa&&b[off+2]===e[0]&&b[off+3]===e[1]&&d.getUint32(off+4,true)===e[2]&&d.getUint32(off+8,true)===e[3]&&d.getUint32(off+28,true)===0,"Unexpected partition entry "+i);
+ }
+ check(d.getUint16(expected.length*32,true)===0xebeb||d.getUint16(expected.length*32,true)===0xffff,"Unexpected additional partition");
+}
+let busy=false,requiresReload=false,writeActive=false,loading=false,seq=0,catalog=[],asset=null;
+const catalogBase="https://raw.githubusercontent.com/sp7uto/m5paper-multipanel/web-installer-assets/";
+const macKey="multipanel-m5paper-v1.1-mac";
+window.addEventListener("beforeunload",e=>{if(writeActive){e.preventDefault();e.returnValue="";}});
+function controls(){
+ for(const id of ["device","reload","baud","lib","mac","consent"])$(id).disabled=busy||requiresReload;
+ $("target").disabled=busy||requiresReload||!catalog.some(x=>x.channel!=="rejected");
+ $("run").disabled=busy||loading||requiresReload||!navigator.serial||!asset||!$("consent").checked||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test($("mac").value.trim());
+}
+async function fetchOk(path){
+ const r=await fetch(catalogBase+path,{cache:"no-store",signal:AbortSignal.timeout(30000)});
+ check(r.ok,"HTTP "+r.status+" — publication pending / publikacja w toku");
+ return r;
+}
+function validateRecord(r){
+ const hex=(v,n)=>typeof v==="string"&&v.length===n&&/^[0-9a-f]+$/.test(v);
+ check(r&&r.device==="m5paper-v1.1"&&r.buildValidated===true&&r.appOffset===0x10000,"Invalid catalog device/build");
+ check(/^v[0-9]+(?:\.[0-9]+){2,3}$/.test(r.version)&&Number.isSafeInteger(r.runId)&&r.runId>0&&r.id===r.version+"-"+r.runId&&r.path==="builds/"+r.id+"/firmware.bin","Invalid catalog path");
+ check(Number.isInteger(r.bytes)&&r.bytes>=4096&&r.bytes<=0x640000&&r.bytes%4===0&&hex(r.sourceCommit,40)&&hex(r.sha256,64)&&hex(r.md5,32)&&hex(r.sampleSha256,64)&&["stable","test","rejected"].includes(r.channel),"Invalid catalog record");
+ check(r.partitionSha256==="bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce","Partition mismatch in catalog");
+ return r;
+}
+async function selectTarget(){
+ const n=++seq;asset=null;loading=true;controls();$("asset-info").textContent="";
+ try{
+  const r=catalog.find(x=>x.id===$("target").value&&x.channel!=="rejected");
+  check(r,"No eligible firmware");
+  $("asset-status").textContent="Pobieranie / Downloading "+r.version;
+  const app=new Uint8Array(await(await fetchOk(r.path)).arrayBuffer());
+  check(app.length===r.bytes&&app[0]===0xe9&&app[12]===0&&app[13]===0,"Wrong application");
+  check(await hash(app)===r.sha256&&md5(app)===r.md5&&await hash(app.subarray(0,4096))===r.sampleSha256,"Application digest mismatch");
+  if(n!==seq)return;
+  asset={record:r,app};
+  $("asset-info").textContent=r.version+" | "+(r.channel==="stable"?"STABLE / STABILNA":"TEST / ROZWOJOWA")+" | "+r.bytes+" B\nSHA256 "+r.sha256+"\nSource "+r.sourceCommit+" | CI "+r.runId;
+  $("asset-status").textContent="FIRMWARE_SHA256_OK — ready / gotowe";
+ }catch(e){if(n===seq)$("asset-status").textContent="STOP: "+e.message;}
+ finally{if(n===seq){loading=false;controls();}}
+}
+async function loadCatalog(){
+ const n=++seq;asset=null;catalog=[];loading=true;controls();$("asset-info").textContent="";$("target").replaceChildren();
+ $("asset-status").textContent="Pobieranie katalogu / Loading catalog";
+ try{
+  const raw=await(await fetchOk("catalog.json")).text();check(raw.length<2000000,"Catalog too large");
+  const d=JSON.parse(raw);check(d.schema===1&&d.device==="m5paper-v1.1"&&Array.isArray(d.builds)&&d.builds.length>0&&d.builds.length<=1000,"Invalid catalog");
+  const records=d.builds.map(validateRecord);
+  check(new Set(records.map(r=>r.id)).size===records.length,"Duplicate catalog IDs");
+  if(n!==seq)return;
+  catalog=records.sort((a,b)=>b.runId-a.runId);
+  for(const r of catalog.filter(r=>r.channel!=="rejected")){
+   const opt=document.createElement("option");opt.value=r.id;opt.textContent=r.version+" — "+(r.channel==="stable"?"STABLE":"TEST")+" — CI "+r.runId;$("target").append(opt);
+  }
+  await selectTarget();
+ }catch(e){if(n===seq){loading=false;$("asset-status").textContent="STOP: "+e.message;controls();}}
+}
+async function identifySource(loader,first){
+ const sample=await hash(first);
+ const candidates=catalog.filter(r=>r.sampleSha256===sample);
+ check(candidates.length>0,"Unrecognized installed firmware; no write");
+ const matches=[];
+ for(const length of [...new Set(candidates.map(r=>r.bytes))]){
+  const digest=await stage("SOURCE_MD5_"+length,()=>loader.flashMd5sum(0x10000,length));
+  check(/^[0-9a-f]{32}$/.test(digest),"Invalid device MD5");
+  matches.push(...candidates.filter(r=>r.bytes===length&&r.md5===digest));
+ }
+ check(matches.length>0&&new Set(matches.map(r=>r.sha256)).size===1,"Unknown or ambiguous installed image; no write");
+ const source=matches[0];
+ const repeat=await stage("SOURCE_MD5_REPEAT",()=>loader.flashMd5sum(0x10000,source.bytes));
+ check(repeat===source.md5,"Source verification mismatch");
+ return source;
+}
+async function bounded(fn,ms,label){
+ let timer;
+ try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+" timeout; close tab and reconnect USB")),ms);})]);}
+ finally{clearTimeout(timer);}
+}
+async function closePort(transport,port){
+ if(!port)return;
+ if(!port.readable&&!port.writable)return;
+ if(port.readable?.locked){
+  const reader=transport?.reader;
+  check(reader&&typeof reader.releaseLock==="function","Serial reader unavailable");
+  // Pending read rejects on releaseLock; v0.7.1 readLoop exits on TypeError.
+  // Avoid reader.cancel(), which stalled on the physical CP210x session.
+  reader.releaseLock();
+  line("READER_RELEASE_OK=1");
+  await Promise.resolve();
+ }
+ const start=Date.now();
+ while(port.readable?.locked||port.writable?.locked){
+  check(Date.now()-start<3000,"Serial stream still locked; close tab and reconnect USB");
+  await new Promise(r=>setTimeout(r,50));
+ }
+ if(port.readable||port.writable)await bounded(()=>port.close(),3000,"PORT_CLOSE");
+ check(!port.readable&&!port.writable,"Port still open");
+}
+async function stage(name,fn,timeout=45000){
+ status.textContent=name;line("STAGE="+name);
+ const start=performance.now();
+ let timer=setTimeout(()=>{status.textContent="STALL / ZAWIESZENIE: "+name+(writeActive?" — DO NOT DISCONNECT / NIE ODLACZAJ":" — copy log");line("STALL="+name);},timeout);
+ try{const result=await fn();line(name+"_MS="+Math.round(performance.now()-start));return result;}
+ finally{clearTimeout(timer);}
+}
+async function read(loader,addr,size,name){
+ const b=await stage(name,()=>loader.readFlash(addr,size));
+ check(b instanceof Uint8Array&&b.length===size,"Short read: "+name);
+ // esptool-js 0.7.1 do not consume the trailing stub digest.
+ // Keep the next command aligned; this is not an independent MD5 verification.
+ const digest=await stage(name+"_DIGEST",()=>loader.transport.read(5000),7000);
+ check(digest instanceof Uint8Array&&digest.length===16,"Invalid trailing digest: "+name);
+ line(name+"_DIGEST_BYTES=16");
+ line(name+"_SHA256="+await hash(b));return b;
+}
+async function readChunks(loader,start,size,label){
+ const result=new Uint8Array(size);
+ for(let off=0;off<size;off+=4096){
+  const n=Math.min(4096,size-off);
+  const part=await read(loader,start+off,n,label+"_BLOCK_"+(off/4096+1));
+  result.set(part,off);
+ }
+ return result;
+}
+
+function otaCrc(b){
+ let c=0; // ESP ROM crc32_le(UINT32_MAX,...) starts with complemented seed.
+ for(let i=0;i<4;i++){c^=b[i];for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}
+ return (~c)>>>0;
+}
+function selectedApp0(a,b){
+ const candidates=[];
+ const hex32=n=>"0x"+(n>>>0).toString(16).padStart(8,"0");
+ for(const [i,x] of [a,b].entries()){
+  check(x.length===4096,"Invalid OTA sector length");
+  const d=new DataView(x.buffer,x.byteOffset,x.byteLength);
+  const seq=d.getUint32(0,true),state=d.getUint32(24,true),crc=d.getUint32(28,true);
+  const calculated=otaCrc(x);
+  // ESP-IDF v4.4.7 bootloader_common_ota_select_valid:
+  // erased sequence, INVALID/ABORTED state or mismatched CRC are excluded.
+  const valid=seq!==0xffffffff&&state!==3&&state!==4&&crc===calculated;
+  line("OTA_ENTRY_"+i+"_SEQ="+hex32(seq));
+  line("OTA_ENTRY_"+i+"_STATE="+hex32(state));
+  line("OTA_ENTRY_"+i+"_CRC="+hex32(crc));
+  line("OTA_ENTRY_"+i+"_CRC_CALC="+hex32(calculated));
+  line("OTA_ENTRY_"+i+"_VALID="+Number(valid));
+  if(valid)candidates.push({i,seq,state});
+ }
+ // Deliberately stricter than fallback boot logic: require a valid explicit
+ // selection, stable state and unambiguous highest sequence.
+ check(candidates.length>0,"No valid OTA selection; write blocked");
+ candidates.sort((a,b)=>b.seq-a.seq);
+ const active=candidates[0];
+ check(candidates.length===1||candidates[1].seq!==active.seq,"Ambiguous OTA sequence; write blocked");
+ check(active.seq>0&&(active.state===2||active.state===0xffffffff),"Unstable OTA selection; write blocked");
+ const slot=(active.seq-1)%2;
+ line("OTA_ACTIVE_ENTRY="+active.i);line("OTA_ACTIVE_SLOT="+slot);
+ check(slot===0,"OTA1 selected; write blocked");
+ return true;
+}
+function requestWriteApproval(port){
+ return new Promise(resolve=>{
+  const panel=$("approval"),yes=$("approve"),no=$("reject");
+  let settled=false,timer;
+  function finish(approved,reason){
+   if(settled)return;settled=true;
+   clearTimeout(timer);
+   yes.onclick=null;no.onclick=null;
+   yes.disabled=true;no.disabled=true;panel.hidden=true;
+   port.removeEventListener("disconnect",onDisconnect);
+   line("APPROVAL_RESULT="+reason);
+   resolve(approved);
+  }
+  function onDisconnect(){finish(false,"USB_DISCONNECTED");}
+  yes.onclick=()=>finish(true,"USER_APPROVED");
+  no.onclick=()=>finish(false,"USER_CANCELLED");
+  port.addEventListener("disconnect",onDisconnect);
+  timer=setTimeout(()=>finish(false,"EXPIRED"),90000);
+  panel.hidden=false;yes.disabled=false;no.disabled=false;
+  status.textContent="Kontrole OK — kliknij PROGRAMUJ APLIKACJE / Checks passed — approve write";
+  line("AWAITING_USER_APPROVAL=1");
+  panel.scrollIntoView({block:"center"});
+  if(!port.readable||!port.writable)finish(false,"PORT_NOT_OPEN");
+ });
+}
+$("run").onclick=async()=>{
+ if(busy||loading||!asset||requiresReload||!$("consent").checked)return;busy=true;controls();log.textContent="";
+ const version=$("lib").value,baud=Number($("baud").value);
+ line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB FLASHER v1.0");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("SERIAL_BUFFER_BYTES=65536");line("TRAILING_DIGEST_CONSUME=1");line("CLOSE_METHOD=releaseLock");line("FULL_ERASE_USED=0");
+ let port,transport,loader,passed=false,writeStarted=false,writeVerified=false;
+ const selected=asset;let reference; $("progress").value=0;
+ try{
+  check(selected&&selected.record.channel!=="rejected","No verified target");
+  port=await navigator.serial.requestPort();
+  reference=selected.app;
+  check(await hash(reference)===selected.record.sha256&&md5(reference)===selected.record.md5,"Target changed");
+  line("REFERENCE_SHA256_OK=1");line("TARGET_VERSION="+selected.record.version);line("TARGET_SHA256="+selected.record.sha256);line("TARGET_CI_RUN="+selected.record.runId);
+  const lib=await stage("IMPORT",()=>import("https://unpkg.com/esptool-js@"+version+"/bundle.js"));
+  transport=new lib.Transport(port,false);
+  transport.disconnect=async()=>{await closePort(transport,port);};
+  loader=new lib.ESPLoader({transport,baudrate:baud,romBaudrate:115200,serialOptions:{bufferSize:65536},terminal:{clean:()=>{},writeLine:s=>line(s),write:s=>{log.textContent+=s}}});
+  const chip=String(await stage("CONNECT",()=>loader.main()));
+  line("BAUD_ACTUAL="+transport.baudrate);check(Number(transport.baudrate)===baud,"Requested speed not achieved");
+  line("CHIP="+chip);check(/^ESP32-D0WDQ6-V3\b/.test(chip),"Wrong chip");
+  check(log.textContent.toLowerCase().includes("mac: "+$("mac").value.trim().toLowerCase()),"Wrong device MAC");
+  line("DEVICE_MAC_OK=1");try{localStorage.setItem(macKey,$("mac").value.trim().toLowerCase());}catch{}
+  const id=await stage("FLASH_ID",()=>loader.readFlashId());
+  line("FLASH_ID=0x"+Number(id).toString(16));check(Number.isInteger(id)&&((id>>>16)&255)===0x18,"Expected 16 MiB");
+  const a=await read(loader,0x8000,4096,"PARTITION_READ_1");validateTable(a);
+  const b=await read(loader,0x8000,4096,"PARTITION_READ_2");check(same(a,b),"Partition reads differ");
+  line("PARTITION_READ_OK=1");
+  check(await hash(a)==="9af3af2b74e944337ba85f2b0027ee80df160579a1ab746ba0f95853f618cd60","Partition SHA-256 differs from accepted device");
+  const partitionMD5=await stage("PARTITION_MD5",()=>loader.flashMd5sum(0x8000,4096));
+  check(partitionMD5===md5(a),"Device MD5 differs from partition readback");
+  line("PARTITION_MD5_OK=1");
+  const first=await read(loader,0x10000,4096,"APP_SAMPLE");
+  check(first[0]===0xe9,"Installed app header missing");
+  const sampleMD5=await stage("APP_SAMPLE_MD5",()=>loader.flashMd5sum(0x10000,4096));
+  check(sampleMD5===md5(first),"Device MD5 differs from app sample");
+  line("APP_SAMPLE_MD5_OK=1");
+  $("progress").value=50;
+  const source=await identifySource(loader,first),localMD5=md5(reference);
+  line("SOURCE_VERSION="+source.version);line("SOURCE_CI_RUN="+source.runId);
+  line("SOURCE_SHA256="+source.sha256);line("DEVICE_MD5="+source.md5);
+  line("REFERENCE_MD5="+localMD5);line("SOURCE_APP_BYTES="+source.bytes);line("TARGET_APP_BYTES="+reference.length);
+  line("APP_MD5_MATCH=1");
+  const ota0=await read(loader,0xe000,4096,"OTADATA_0"),ota1=await read(loader,0xf000,4096,"OTADATA_1");
+  check(selectedApp0(ota0,ota1),"Cannot verify boot slot");line("OTA0_SELECTED_OK=1");
+  check(loader.IS_STUB===true&&!loader.secureDownloadMode,"Unsupported security mode");
+  const ef0=await stage("EFUSE_WORD0",()=>loader.readReg(0x3ff5a000));
+  const ef6=await stage("EFUSE_WORD6",()=>loader.readReg(0x3ff5a018));
+  check(Number.isInteger(ef0)&&Number.isInteger(ef6)&&((ef0>>>20)&0x7f)===0&&(ef6&0x30)===0,"Flash encryption or secure boot enabled; write blocked");
+  line("SECURITY_CHECK_OK=1");
+  const end=0x10000+reference.length, sectorEnd=Math.ceil(end/4096)*4096;
+  check(sectorEnd<=0x650000,"App would cross partition boundary");
+  const tail=await read(loader,sectorEnd-4096,4096,"LAST_SECTOR");
+  // Only the final target sector may change; verify its padding after write.
+  line("TARGET_SECTOR_END=0x"+sectorEnd.toString(16));
+  const ranges=[[0,0x10000]];
+  for(let p=sectorEnd;p<0x1000000;p+=0x400000)ranges.push([p,Math.min(0x400000,0x1000000-p)]);
+  async function snapshot(label){
+   const out=[];
+   for(let i=0;i<ranges.length;i++){
+    const [addr,n]=ranges[i];
+    const h=await stage(label+"_REGION_"+i,()=>loader.flashMd5sum(addr,n));
+    check(/^[0-9a-f]{32}$/.test(h),"Invalid protected region digest");
+    out.push(h);
+   }
+   return out;
+  }
+  const before=await snapshot("PROTECTED_BEFORE");
+  line("PROTECTED_BASELINE_OK=1");
+  $("target-label").textContent=source.version+" → "+selected.record.version+" ("+selected.record.channel+") | "+reference.length+" B";
+  check(await requestWriteApproval(port),"Cancelled before write");
+  check($("consent").checked&&port.readable&&port.writable,"Approval or serial session invalid");
+  line("USER_APPROVAL_OK=1");
+  writeStarted=true;writeActive=true;line("WRITE_STARTED=1");line("WRITE_ADDRESS=0x10000");line("WRITE_BYTES="+reference.length);
+  await stage("WRITE_APP",()=>loader.writeFlash({fileArray:[{data:reference,address:0x10000}],flashMode:"keep",flashFreq:"keep",flashSize:"keep",eraseAll:false,compress:true,calculateMD5Hash:md5,reportProgress:(_,w,t)=>{$("progress").value=100*w/t;status.textContent="WRITING "+Math.floor(100*w/t)+"% — DO NOT DISCONNECT";}}),180000);
+  line("WRITE_RETURNED=1");
+  const afterMD5=await stage("POST_WRITE_MD5",()=>loader.flashMd5sum(0x10000,reference.length));
+  check(afterMD5===localMD5,"Post-write MD5 mismatch");
+  line("POST_WRITE_MD5_OK=1");
+  const postTail=await read(loader,sectorEnd-4096,4096,"POST_LAST_SECTOR");
+  check(same(postTail.subarray(0,end-(sectorEnd-4096)),reference.subarray(reference.length-(end-(sectorEnd-4096)))),"Last sector image bytes differ");
+  check(postTail.subarray(end-(sectorEnd-4096)).every(x=>x===255),"Last sector padding is not erased");
+  const after=await snapshot("PROTECTED_AFTER");
+  check(before.every((h,i)=>h===after[i]),"Flash outside target sectors changed");
+  line("PROTECTED_FLASH_OK=1");
+  writeVerified=true;writeActive=false;
+  $("progress").value=100;
+  await stage("RESET",()=>loader.after("hard_reset"));
+  passed=true;
+ }catch(e){line("ERROR="+e.message);status.textContent="STOP: "+e.message;if(writeStarted&&!writeVerified){line("RECOVERY_REQUIRED=1");requiresReload=true;}}
+ finally{
+  writeActive=false;
+  line("WRITE_VERIFIED="+Number(writeVerified));
+  try{await stage("DISCONNECT",()=>closePort(transport,port),12000);line("DISCONNECT_OK=1");}catch(e){line("DISCONNECT_OK=0");line("DISCONNECT_ERROR="+e.message);passed=false;requiresReload=true;status.textContent="Close tab and reconnect USB / Zamknij kartę i podłącz USB ponownie";}
+  
+  line("FLASH_WRITE_USED="+Number(writeStarted));line("FULL_ERASE_USED=0");line("WEB_FLASHER_OK="+Number(passed));line("===== KONIEC RAPORTU - "+(passed?"OK":"BLAD")+" =====");
+  if(passed)status.textContent="WEB_FLASHER_OK — app and protected regions verified / zapis zweryfikowany";
+  busy=false;controls();
+ }
+};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(log.textContent);}catch(e){status.textContent="Select and copy the report manually / zaznacz raport i skopiuj.";}};
+status.textContent=navigator.serial?"Ready / Gotowy":"Web Serial unavailable — Chrome or Edge required";
+$("device").onchange=()=>{if($("device").value==="lilygo-t-display-s3")location.href="lilygo-legacy.html";};
+$("target").onchange=selectTarget;$("reload").onclick=loadCatalog;
+$("consent").onchange=controls;$("mac").oninput=controls;
+try{$("mac").value=localStorage.getItem(macKey)||"";}catch{}
+controls();loadCatalog();
+</script></body></html>
