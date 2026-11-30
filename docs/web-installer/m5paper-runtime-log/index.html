@@ -1,0 +1,32 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M5Paper runtime log v0.1</title><link rel="stylesheet" href="../../style.css"><body>
+<nav><a href="../">Programator / Installer</a></nav><h1>M5Paper — Runtime log v0.1</h1><p>115200 baud · wyłącznie odbiór logów / receive only. Bez bootloadera, zapisu Flash, poleceń ani sterowania DTR/RTS. Otwarcie portu może wywołać początkowy reset zależnie od sterownika USB. / Opening the port may cause an initial driver-dependent reset.</p>
+<button id="start">Rozpocznij odbiór / Start capture</button><button id="stop" disabled>Zatrzymaj / Stop</button><button id="copy">Kopiuj raport / Copy report</button><p id="status" role="status"></p><pre id="log" role="log" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto"></pre>
+<p>Po połączeniu otwórz METEO i naciśnij ODŚWIEŻ. Po wystąpieniu restartu skopiuj raport. / Connect, open METEO, press refresh, copy the report after a restart.</p>
+<script type="module">
+const $=id=>document.getElementById(id),log=$("log"),status=$("status");
+let port=null,reader=null,run=false,closing=false,report="";
+const max=131072;
+function append(s){report+=s;if(report.length>max)report="[Earlier serial output truncated]\n"+report.slice(-max);log.textContent=report;log.scrollTop=log.scrollHeight;}
+function ui(){ $("start").disabled=run||closing||!!port||!navigator.serial;$("stop").disabled=!run||closing||!reader; }
+async function close(){
+ if(closing)return;closing=true;run=false;ui();
+ try{if(reader){try{reader.releaseLock()}catch(e){append("\nREADER_RELEASE_ERROR="+e.message+"\n")}reader=null;}
+ if(port&&(port.readable||port.writable)){let timer;try{await Promise.race([port.close(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Close timeout")),3000)})]);}finally{clearTimeout(timer)}}
+ port=null;append("\n===== KONIEC RAPORTU =====\n");status.textContent="Stopped / Zatrzymano";
+ }catch(e){append("\nCLOSE_ERROR="+e.message+"\n");status.textContent="Close tab / Zamknij karte";}
+ finally{closing=false;ui();}
+}
+$("start").onclick=async()=>{
+ if(run||closing||port)return;run=true;ui();report="";
+ append("===== POCZATEK RAPORTU =====\nM5PAPER RUNTIME LOG v0.1\nBAUD=115200\nFLASH_WRITE_USED=0\n");
+ try{port=await navigator.serial.requestPort();await port.open({baudRate:115200,bufferSize:65536});reader=port.readable.getReader();ui();
+ status.textContent="Receiving / Odbior aktywny";append("SERIAL_OPEN=1\n");
+ const decoder=new TextDecoder();
+ while(run){const result=await reader.read();if(result.done)break;if(result.value)append(decoder.decode(result.value,{stream:true}));}
+ }catch(e){if(run)append("\nSERIAL_ERROR="+e.message+"\n");}
+ finally{if(!closing&&port)await close();else if(!closing){run=false;ui();}}
+};
+$("stop").onclick=()=>close();
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(report);}catch(e){status.textContent="Select the log and copy manually / Skopiuj recznie";}};
+status.textContent=navigator.serial?"Ready / Gotowy":"Chrome or Edge Web Serial required";ui();
+</script></body></html>
