@@ -2,10 +2,10 @@
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M5Paper v0.5.3.4 — USB preflight</title><link rel="stylesheet" href="../../style.css">
 <body><nav><a href="../">Programator / Installer</a><a href="../../">Start / Home</a></nav>
 <h1>M5Paper v1.1 — Web Serial preflight</h1>
-<p>v0.5.3.4 · 15/15 hardware acceptance · READ ONLY / TYLKO ODCZYT</p>
+<p>Preflight v0.2 · firmware v0.5.3.4 · 15/15 hardware acceptance · READ ONLY / TYLKO ODCZYT</p>
 <p>Test synchronizacji, identyfikacji i krótkich odczytów. Nie kasuje ani nie zapisuje flash. / Tests connection, identification and short reads. No flash erase or write.</p>
 <p>Chrome / Edge · zamknij inne programy korzystające z USB / close other USB tools.</p>
-<label>Prędkość / Speed <select id="baud"><option value="460800">460800</option><option value="115200">115200</option></select></label>
+<label>Prędkość / Speed <select id="baud"><option value="115200">115200 (recommended)</option><option value="460800">460800 (experimental)</option></select></label>
 <label>Biblioteka / Library <select id="lib"><option value="0.7.1">esptool-js 0.7.1</option><option value="0.7.0">esptool-js 0.7.0 (comparison)</option></select></label>
 <button id="run" disabled>Test USB — bez zapisu / no write</button>
 <button id="copy">Kopiuj raport / Copy report</button>
@@ -42,10 +42,19 @@ async function read(loader,addr,size,name){
  check(b instanceof Uint8Array&&b.length===size,"Short read: "+name);
  line(name+"_SHA256="+await hash(b));return b;
 }
+async function readChunks(loader,start,size,label){
+ const result=new Uint8Array(size);
+ for(let off=0;off<size;off+=4096){
+  const n=Math.min(4096,size-off);
+  const part=await read(loader,start+off,n,label+"_BLOCK_"+(off/4096+1));
+  result.set(part,off);
+ }
+ return result;
+}
 $("run").onclick=async()=>{
  if(busy)return;busy=true;controls();log.textContent="";
  const version=$("lib").value,baud=Number($("baud").value);
- line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB PREFLIGHT v0.1");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("FLASH_WRITE_USED=0");
+ line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB PREFLIGHT v0.2");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("FLASH_WRITE_USED=0");
  let port,transport,loader,passed=false;
  try{
   port=await navigator.serial.requestPort();
@@ -60,14 +69,19 @@ $("run").onclick=async()=>{
   const b=await read(loader,0x8000,4096,"PARTITION_READ_2");check(same(a,b),"Partition reads differ");
   line("PARTITION_READ_OK=1");
   const first=await read(loader,0x10000,4096,"APP_READ_4K");check(first[0]===0xe9,"Invalid app header");
-  const larger=await read(loader,0x10000,65536,"APP_READ_64K");
+  const larger=await readChunks(loader,0x10000,65536,"APP_PASS_1");
   check(same(first,larger.subarray(0,4096)),"App read mismatch");
+  const repeat=await readChunks(loader,0x10000,65536,"APP_PASS_2");
+  check(same(larger,repeat),"Repeated 64 KiB reads differ");
+  line("APP_64K_SHA256="+await hash(larger));
+  line("APP_CHUNK_BYTES=4096");
+  line("APP_CHUNKS_OK=32");
   line("APP_READ_OK=1");
   await stage("RESET",()=>loader.after("hard_reset"));
   passed=true;
  }catch(e){line("ERROR="+e.message);status.textContent="STOP: "+e.message;}
  finally{
-  try{if(transport)await transport.disconnect();else if(port?.readable)await port.close();}catch(e){line("DISCONNECT_ERROR="+e.message);passed=false;}
+  try{if(transport)await stage("DISCONNECT",()=>transport.disconnect(),10000);else if(port?.readable)await stage("DISCONNECT",()=>port.close(),10000);}catch(e){line("DISCONNECT_ERROR="+e.message);passed=false;}
   line("FLASH_WRITE_USED=0");line("PREFLIGHT_OK="+Number(passed));line("===== KONIEC RAPORTU - "+(passed?"OK":"BLAD")+" =====");
   if(passed)status.textContent="PREFLIGHT_OK — read-only test passed / test odczytu OK";
   busy=false;controls();
