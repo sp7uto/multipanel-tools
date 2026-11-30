@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M5Paper v0.5.3.4 — USB preflight</title><link rel="stylesheet" href="../../style.css">
+<body><nav><a href="../">Programator / Installer</a><a href="../../">Start / Home</a></nav>
+<h1>M5Paper v1.1 — Web Serial preflight</h1>
+<p>v0.5.3.4 · 15/15 hardware acceptance · READ ONLY / TYLKO ODCZYT</p>
+<p>Test synchronizacji, identyfikacji i krótkich odczytów. Nie kasuje ani nie zapisuje flash. / Tests connection, identification and short reads. No flash erase or write.</p>
+<p>Chrome / Edge · zamknij inne programy korzystające z USB / close other USB tools.</p>
+<label>Prędkość / Speed <select id="baud"><option value="460800">460800</option><option value="115200">115200</option></select></label>
+<label>Biblioteka / Library <select id="lib"><option value="0.7.1">esptool-js 0.7.1</option><option value="0.7.0">esptool-js 0.7.0 (comparison)</option></select></label>
+<button id="run" disabled>Test USB — bez zapisu / no write</button>
+<button id="copy">Kopiuj raport / Copy report</button>
+<p id="status" role="status"></p><pre id="log" role="log"></pre>
+<p>Jeśli odczyt przestanie odpowiadać, skopiuj raport, zamknij kartę i zresetuj M5Paper. / If read stalls, copy the log, close this tab and reset the device.</p>
+<p><a href="https://github.com/sp7uto/m5paper-multipanel/blob/main/docs/test-v0.5.3.4.md">Hardware acceptance / Raport 15/15</a> · <a href="https://github.com/sp7uto/m5paper-multipanel/actions/runs/46325914725/artifacts/15336117285">v0.5.3.4 ZIP</a></p>
+<script type="module">
+const $=id=>document.getElementById(id);
+const log=$("log"), status=$("status");
+const line=s=>{log.textContent+=s+"\n"};
+const check=(v,msg)=>{if(!v)throw Error(msg)};
+const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+const expected=[ [1,2,0x9000,0x5000],[1,0,0xe000,0x2000],[0,16,0x10000,0x640000],[0,17,0x650000,0x640000],[1,130,0xc90000,0x360000],[1,3,0xff0000,0x10000] ];
+function validateTable(b){
+ const d=new DataView(b.buffer,b.byteOffset,b.byteLength);
+ for(let i=0;i<expected.length;i++){
+  const off=i*32, e=expected[i];
+  check(d.getUint16(off,true)===0x50aa&&b[off+2]===e[0]&&b[off+3]===e[1]&&d.getUint32(off+4,true)===e[2]&&d.getUint32(off+8,true)===e[3]&&d.getUint32(off+28,true)===0,"Unexpected partition entry "+i);
+ }
+ check(d.getUint16(expected.length*32,true)===0xebeb||d.getUint16(expected.length*32,true)===0xffff,"Unexpected additional partition");
+}
+let busy=false;
+function controls(){for(const id of ["run","baud","lib"])$(id).disabled=busy||!navigator.serial;}
+async function stage(name,fn,timeout=45000){
+ status.textContent=name;line("STAGE="+name);
+ const start=performance.now();
+ let timer=setTimeout(()=>{status.textContent="STALL / ZAWIESZENIE: "+name+" — copy log, close tab, reset";line("STALL="+name+" (no flash write)");},timeout);
+ try{const result=await fn();line(name+"_MS="+Math.round(performance.now()-start));return result;}
+ finally{clearTimeout(timer);}
+}
+async function read(loader,addr,size,name){
+ const b=await stage(name,()=>loader.readFlash(addr,size));
+ check(b instanceof Uint8Array&&b.length===size,"Short read: "+name);
+ line(name+"_SHA256="+await hash(b));return b;
+}
+$("run").onclick=async()=>{
+ if(busy)return;busy=true;controls();log.textContent="";
+ const version=$("lib").value,baud=Number($("baud").value);
+ line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB PREFLIGHT v0.1");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("FLASH_WRITE_USED=0");
+ let port,transport,loader,passed=false;
+ try{
+  port=await navigator.serial.requestPort();
+  const lib=await stage("IMPORT",()=>import("https://unpkg.com/esptool-js@"+version+"/bundle.js"));
+  transport=new lib.Transport(port,false);
+  loader=new lib.ESPLoader({transport,baudrate:baud,romBaudrate:115200,terminal:{clean:()=>{},writeLine:s=>line(s),write:s=>{log.textContent+=s}}});
+  const chip=String(await stage("CONNECT",()=>loader.main()));
+  line("CHIP="+chip);check(/^ESP32-D0WDQ6-V3\b/.test(chip),"Wrong chip");
+  const id=await stage("FLASH_ID",()=>loader.readFlashId());
+  line("FLASH_ID=0x"+Number(id).toString(16));check(Number.isInteger(id)&&((id>>>16)&255)===0x18,"Expected 16 MiB");
+  const a=await read(loader,0x8000,4096,"PARTITION_READ_1");validateTable(a);
+  const b=await read(loader,0x8000,4096,"PARTITION_READ_2");check(same(a,b),"Partition reads differ");
+  line("PARTITION_READ_OK=1");
+  const first=await read(loader,0x10000,4096,"APP_READ_4K");check(first[0]===0xe9,"Invalid app header");
+  const larger=await read(loader,0x10000,65536,"APP_READ_64K");
+  check(same(first,larger.subarray(0,4096)),"App read mismatch");
+  line("APP_READ_OK=1");
+  await stage("RESET",()=>loader.after("hard_reset"));
+  passed=true;
+ }catch(e){line("ERROR="+e.message);status.textContent="STOP: "+e.message;}
+ finally{
+  try{if(transport)await transport.disconnect();else if(port?.readable)await port.close();}catch(e){line("DISCONNECT_ERROR="+e.message);passed=false;}
+  line("FLASH_WRITE_USED=0");line("PREFLIGHT_OK="+Number(passed));line("===== KONIEC RAPORTU - "+(passed?"OK":"BLAD")+" =====");
+  if(passed)status.textContent="PREFLIGHT_OK — read-only test passed / test odczytu OK";
+  busy=false;controls();
+ }
+};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(log.textContent);}catch(e){status.textContent="Select and copy the report manually / zaznacz raport i skopiuj.";}};
+status.textContent=navigator.serial?"Ready / Gotowy":"Web Serial unavailable — Chrome or Edge required";
+controls();
+</script></body></html>
