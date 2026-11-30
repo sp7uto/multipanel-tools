@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M5Paper v0.5.3.4 — USB preflight</title><link rel="stylesheet" href="../../style.css">
+<body><nav><a href="../">Programator / Installer</a><a href="../../">Start / Home</a></nav>
+<h1>M5Paper v1.1 — METEO update / rollback</h1>
+<p>METEO Update v0.1 · v0.5.3.4 ↔ v0.6.0 · controlled cross-version test · PILOT — APP ONLY / TYLKO APLIKACJA</p>
+<p>Test aktualizacji METEO i powrotu do v0.5.3.4. Tylko app0, zachowaj kopie i odzyskiwanie PowerShell. / Controlled cross-version update and rollback, app0 only. Keep backups and native recovery.</p>
+<p>Chrome / Edge · zamknij inne programy korzystające z USB / close other USB tools.</p>
+<label>Prędkość / Speed <select id="baud"><option value="460800">460800 (accepted)</option></select></label>
+<label>Biblioteka / Library <select id="lib"><option value="0.7.1">esptool-js 0.7.1</option></select></label>
+<label>MAC urządzenia / Device MAC <input id="mac" placeholder="00:00:00:00:00:00" autocomplete="off"></label><label>Tryb / Mode <select id="mode"><option value="upgrade">v0.5.3.4 → v0.6.0 METEO</option><option value="rollback">v0.6.0 → v0.5.3.4</option></select></label><label>Poprzedni BIN / Old BIN: multipanel-v0.5.3.4-app.bin <input id="app" type="file" accept=".bin"></label><label>Nowy ZIP / New ZIP: <a href="https://github.com/sp7uto/m5paper-multipanel/actions/runs/46342824997/artifacts/15343220893">m5paper-v0.6.0-app.zip</a><input id="zip" type="file" accept=".zip"></label><label><input id="consent" type="checkbox">Mam kopie zapasowe i działający PowerShell/esptool do odzyskania aplikacji. / I have backups and native recovery.</label><button id="run" disabled>1. Sprawdź urządzenie / Check device</button><progress id="progress" max="100" value="0"></progress>
+<button id="copy">Kopiuj raport / Copy report</button>
+<p id="status" role="status"></p>
+<section id="approval" hidden style="border:2px solid #c98726;padding:16px;margin:16px 0;border-radius:8px" aria-labelledby="approval-title">
+<h2 id="approval-title">Kontrole OK — potwierdź zapis / Checks passed — confirm write</h2>
+<p><span id="target-label"></span>. Adres 0x10000. Bez pełnego kasowania / no full erase.</p>
+<p>Nie odłączaj USB podczas zapisu. Potwierdzenie wygasa po 90 sekundach. / Do not disconnect during write. Approval expires after 90 seconds.</p>
+<button type="button" id="approve" disabled>2. PROGRAMUJ APLIKACJĘ / WRITE APP</button>
+<button type="button" id="reject" disabled>Anuluj / Cancel</button>
+</section><pre id="log" role="log"></pre>
+<p>Podczas zapisu nie zamykaj karty ani nie odłączaj USB. W razie błędu zapisu nie resetuj urządzenia automatycznie; użyj sprawdzonego odzyskiwania PowerShell. / Never disconnect or close while writing. On write failure use native recovery.</p>
+<p><a href="https://github.com/sp7uto/m5paper-multipanel/blob/main/docs/test-v0.5.3.4.md">Hardware acceptance / Raport 15/15</a> · <a href="https://github.com/sp7uto/m5paper-multipanel/actions/runs/46325914725/artifacts/15336117285">v0.5.3.4 ZIP</a></p>
+<script type="module">
+const $=id=>document.getElementById(id);
+const log=$("log"), status=$("status");
+const line=s=>{log.textContent+=s+"\n"};
+const check=(v,msg)=>{if(!v)throw Error(msg)};
+const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");
+function md5(input){
+ const n=input.length, padded=Math.ceil((n+9)/64)*64;
+ const bytes=new Uint8Array(padded);bytes.set(input);bytes[n]=128;
+ const dv=new DataView(bytes.buffer);
+ dv.setUint32(padded-8,(n*8)>>>0,true);dv.setUint32(padded-4,Math.floor(n/536870912),true);
+ const k=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*4294967296)>>>0);
+ const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];
+ let a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;
+ for(let off=0;off<padded;off+=64){
+  let a=a0,b=b0,c=c0,d=d0;
+  for(let i=0;i<64;i++){
+   let f,g;
+   if(i<16){f=(b&c)|(~b&d);g=i;}
+   else if(i<32){f=(d&b)|(~d&c);g=(5*i+1)%16;}
+   else if(i<48){f=b^c^d;g=(3*i+5)%16;}
+   else{f=c^(b|~d);g=(7*i)%16;}
+   const x=(a+f+k[i]+dv.getUint32(off+4*g,true))|0;
+   const s=shifts[(i>>>4)*4+(i%4)];
+   [a,b,c,d]=[d,(b+((x<<s)|(x>>>(32-s))))|0,b,c];
+  }
+  a0=(a0+a)|0;b0=(b0+b)|0;c0=(c0+c)|0;d0=(d0+d)|0;
+ }
+ const out=new Uint8Array(16),v=new DataView(out.buffer);
+ [a0,b0,c0,d0].forEach((x,i)=>v.setUint32(i*4,x,true));
+ return Array.from(out,x=>x.toString(16).padStart(2,"0")).join("");
+}
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+const expected=[ [1,2,0x9000,0x5000],[1,0,0xe000,0x2000],[0,16,0x10000,0x640000],[0,17,0x650000,0x640000],[1,130,0xc90000,0x360000],[1,3,0xff0000,0x10000] ];
+function validateTable(b){
+ const d=new DataView(b.buffer,b.byteOffset,b.byteLength);
+ for(let i=0;i<expected.length;i++){
+  const off=i*32, e=expected[i];
+  check(d.getUint16(off,true)===0x50aa&&b[off+2]===e[0]&&b[off+3]===e[1]&&d.getUint32(off+4,true)===e[2]&&d.getUint32(off+8,true)===e[3]&&d.getUint32(off+28,true)===0,"Unexpected partition entry "+i);
+ }
+ check(d.getUint16(expected.length*32,true)===0xebeb||d.getUint16(expected.length*32,true)===0xffff,"Unexpected additional partition");
+}
+let busy=false,requiresReload=false,writeActive=false;
+window.addEventListener("beforeunload",e=>{if(writeActive){e.preventDefault();e.returnValue="";}});
+function controls(){for(const id of ["baud","lib","app","zip","mode","mac","consent"])$(id).disabled=busy||requiresReload||!navigator.serial; $("run").disabled=busy||requiresReload||!navigator.serial||!$("consent").checked||!$("app").files.length||!$("zip").files.length||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test($("mac").value.trim());}
+async function bounded(fn,ms,label){
+ let timer;
+ try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+" timeout; close tab and reconnect USB")),ms);})]);}
+ finally{clearTimeout(timer);}
+}
+async function closePort(transport,port){
+ if(!port)return;
+ if(!port.readable&&!port.writable)return;
+ if(port.readable?.locked){
+  const reader=transport?.reader;
+  check(reader&&typeof reader.releaseLock==="function","Serial reader unavailable");
+  // Pending read rejects on releaseLock; v0.7.1 readLoop exits on TypeError.
+  // Avoid reader.cancel(), which stalled on the physical CP210x session.
+  reader.releaseLock();
+  line("READER_RELEASE_OK=1");
+  await Promise.resolve();
+ }
+ const start=Date.now();
+ while(port.readable?.locked||port.writable?.locked){
+  check(Date.now()-start<3000,"Serial stream still locked; close tab and reconnect USB");
+  await new Promise(r=>setTimeout(r,50));
+ }
+ if(port.readable||port.writable)await bounded(()=>port.close(),3000,"PORT_CLOSE");
+ check(!port.readable&&!port.writable,"Port still open");
+}
+async function stage(name,fn,timeout=45000){
+ status.textContent=name;line("STAGE="+name);
+ const start=performance.now();
+ let timer=setTimeout(()=>{status.textContent="STALL / ZAWIESZENIE: "+name+(writeActive?" — DO NOT DISCONNECT / NIE ODLACZAJ":" — copy log");line("STALL="+name);},timeout);
+ try{const result=await fn();line(name+"_MS="+Math.round(performance.now()-start));return result;}
+ finally{clearTimeout(timer);}
+}
+async function read(loader,addr,size,name){
+ const b=await stage(name,()=>loader.readFlash(addr,size));
+ check(b instanceof Uint8Array&&b.length===size,"Short read: "+name);
+ // esptool-js 0.7.1 do not consume the trailing stub digest.
+ // Keep the next command aligned; this is not an independent MD5 verification.
+ const digest=await stage(name+"_DIGEST",()=>loader.transport.read(5000),7000);
+ check(digest instanceof Uint8Array&&digest.length===16,"Invalid trailing digest: "+name);
+ line(name+"_DIGEST_BYTES=16");
+ line(name+"_SHA256="+await hash(b));return b;
+}
+async function readChunks(loader,start,size,label){
+ const result=new Uint8Array(size);
+ for(let off=0;off<size;off+=4096){
+  const n=Math.min(4096,size-off);
+  const part=await read(loader,start+off,n,label+"_BLOCK_"+(off/4096+1));
+  result.set(part,off);
+ }
+ return result;
+}
+
+// Pin the exact trusted CI artifact ZIP before interpreting its contents.
+const ZIP_HASH="be73f91611827067f1fdb83f56e3b162da16cc9496003b523519708f523062a5";
+const OLD_HASH="26dfe9109bb2d65439dc192efa52d571eac8c7a43c40246c664df639f3a454f1";
+async function extractZip(zip){
+ check(zip.length<4000000&&await hash(zip)===ZIP_HASH,"CI ZIP SHA-256 mismatch");
+ const d=new DataView(zip.buffer,zip.byteOffset,zip.byteLength),u16=p=>d.getUint16(p,true),u32=p=>d.getUint32(p,true);
+ let e=-1;
+ for(let p=zip.length-22;p>=Math.max(0,zip.length-65557);p--)if(u32(p)===0x06054b50&&p+22+u16(p+20)===zip.length){e=p;break;}
+ check(e>=0&&u16(e+4)===0&&u16(e+6)===0,"Invalid ZIP end");
+ const entries=u16(e+10),end=u32(e+16)+u32(e+12);
+ check(entries<=20&&end===e,"Invalid ZIP directory");
+ let p=u32(e+16);const out={};
+ for(let i=0;i<entries;i++){
+  check(p+46<=end&&u32(p)===0x02014b50,"Invalid ZIP entry");
+  const flags=u16(p+8),method=u16(p+10),comp=u32(p+20),size=u32(p+24),nl=u16(p+28),xl=u16(p+30),cl=u16(p+32),o=u32(p+42);
+  check(p+46+nl+xl+cl<=end,"Invalid ZIP name");
+  const name=new TextDecoder().decode(zip.subarray(p+46,p+46+nl));
+  p+=46+nl+xl+cl;
+  if(!["multipanel-v0.6.0-app.bin","partitions.bin","SHA256SUMS.txt"].includes(name))continue;
+  check(!out[name]&&!(flags&1)&&size<=6553600&&o+30<=zip.length&&u32(o)===0x04034b50,"Invalid ZIP member");
+  const start=o+30+u16(o+26)+u16(o+28);
+  check(start+comp<=end,"ZIP member bounds");
+  const data=zip.subarray(start,start+comp);
+  let b;
+  if(method===0)b=data.slice();
+  else if(method===8){
+   check(typeof DecompressionStream==="function","Browser lacks ZIP decompression");
+   const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+   b=new Uint8Array(size);let n=0;
+   for(;;){const x=await reader.read();if(x.done)break;check(n+x.value.length<=size,"ZIP output overflow");b.set(x.value,n);n+=x.value.length;}
+   check(n===size,"ZIP output size");
+  }else throw Error("Unsupported ZIP compression");
+  check(b.length===size,"ZIP member length");out[name]=b;
+ }
+ check(p===end&&out["multipanel-v0.6.0-app.bin"]&&out["partitions.bin"]&&out["SHA256SUMS.txt"],"Missing CI files");
+ const app=out["multipanel-v0.6.0-app.bin"],table=out["partitions.bin"];
+ check(app.length>24&&app.length<=0x640000&&app.length%4===0&&app[0]===0xe9&&app[12]===0&&app[13]===0,"Wrong ESP32 application");
+ check(await hash(table)==="bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce","CI partition image mismatch");
+ const sum=await hash(app),manifest=new TextDecoder().decode(out["SHA256SUMS.txt"]);
+ check(manifest.split(/\r?\n/).some(l=>l.trim()===sum+"  multipanel-v0.6.0-app.bin"),"CI app manifest mismatch");
+ line("ZIP_SHA256_OK=1");line("NEW_APP_SHA256="+sum);line("NEW_APP_BYTES="+app.length);return app;
+}
+function otaCrc(b){
+ let c=0; // ESP ROM crc32_le(UINT32_MAX,...) starts with complemented seed.
+ for(let i=0;i<4;i++){c^=b[i];for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}
+ return (~c)>>>0;
+}
+function selectedApp0(a,b){
+ let seqs=[];
+ for(const x of [a,b]){
+  const d=new DataView(x.buffer,x.byteOffset,x.byteLength),seq=d.getUint32(0,true),state=d.getUint32(24,true),crc=d.getUint32(28,true);
+  if(x.subarray(0,32).every(v=>v===255))continue;
+  check(seq>0&&seq!==0xffffffff&&crc===otaCrc(x)&&(state===2||state===0xffffffff),"Unsupported OTA state; no write");
+  seqs.push(seq);
+ }
+ check(!seqs.length||Math.max(...seqs)%2===1,"OTA1 selected; write blocked");
+ return true;
+}
+function requestWriteApproval(port){
+ return new Promise(resolve=>{
+  const panel=$("approval"),yes=$("approve"),no=$("reject");
+  let settled=false,timer;
+  function finish(approved,reason){
+   if(settled)return;settled=true;
+   clearTimeout(timer);
+   yes.onclick=null;no.onclick=null;
+   yes.disabled=true;no.disabled=true;panel.hidden=true;
+   port.removeEventListener("disconnect",onDisconnect);
+   line("APPROVAL_RESULT="+reason);
+   resolve(approved);
+  }
+  function onDisconnect(){finish(false,"USB_DISCONNECTED");}
+  yes.onclick=()=>finish(true,"USER_APPROVED");
+  no.onclick=()=>finish(false,"USER_CANCELLED");
+  port.addEventListener("disconnect",onDisconnect);
+  timer=setTimeout(()=>finish(false,"EXPIRED"),90000);
+  panel.hidden=false;yes.disabled=false;no.disabled=false;
+  status.textContent="Kontrole OK — kliknij PROGRAMUJ APLIKACJE / Checks passed — approve write";
+  line("AWAITING_USER_APPROVAL=1");
+  panel.scrollIntoView({block:"center"});
+  if(!port.readable||!port.writable)finish(false,"PORT_NOT_OPEN");
+ });
+}
+$("run").onclick=async()=>{
+ if(busy||requiresReload||!$("consent").checked)return;busy=true;controls();log.textContent="";
+ const version=$("lib").value,baud=Number($("baud").value);
+ line("===== POCZATEK RAPORTU =====");line("M5PAPER WEB METEO UPDATE v0.1");line("ESPTOOL_JS="+version);line("BAUD_REQUESTED="+baud);line("SERIAL_BUFFER_BYTES=65536");line("TRAILING_DIGEST_CONSUME=1");line("CLOSE_METHOD=releaseLock");line("FULL_ERASE_USED=0");
+ let port,transport,loader,passed=false,writeStarted=false,writeVerified=false;
+ const mode=$("mode").value;let previous;
+ let reference; $("progress").value=0;
+ try{
+  const selected=$("app").files[0],zip=$("zip").files[0];
+  check(selected?.size===2753536&&zip?.size===1233691,"Wrong BIN or ZIP size");
+  // Request port during the user gesture; no open or chip commands until file verification.
+  port=await navigator.serial.requestPort();
+  const old=new Uint8Array(await selected.arrayBuffer());
+  check(old[0]===0xe9&&await hash(old)===OLD_HASH,"Invalid rollback BIN SHA-256");
+  const next=await extractZip(new Uint8Array(await zip.arrayBuffer()));
+  previous=mode==="upgrade"?old:next;reference=mode==="upgrade"?next:old;
+  line("REFERENCE_SHA256_OK=1");line("MODE="+mode);line("TARGET_SHA256="+await hash(reference));
+  const lib=await stage("IMPORT",()=>import("https://unpkg.com/esptool-js@"+version+"/bundle.js"));
+  transport=new lib.Transport(port,false);
+  transport.disconnect=async()=>{await closePort(transport,port);};
+  loader=new lib.ESPLoader({transport,baudrate:baud,romBaudrate:115200,serialOptions:{bufferSize:65536},terminal:{clean:()=>{},writeLine:s=>line(s),write:s=>{log.textContent+=s}}});
+  const chip=String(await stage("CONNECT",()=>loader.main()));
+  line("BAUD_ACTUAL="+transport.baudrate);check(Number(transport.baudrate)===baud,"Requested speed not achieved");
+  line("CHIP="+chip);check(/^ESP32-D0WDQ6-V3\b/.test(chip),"Wrong chip");
+  check(log.textContent.toLowerCase().includes("mac: "+$("mac").value.trim().toLowerCase()),"Wrong device MAC");
+  line("DEVICE_MAC_OK=1");
+  const id=await stage("FLASH_ID",()=>loader.readFlashId());
+  line("FLASH_ID=0x"+Number(id).toString(16));check(Number.isInteger(id)&&((id>>>16)&255)===0x18,"Expected 16 MiB");
+  const a=await read(loader,0x8000,4096,"PARTITION_READ_1");validateTable(a);
+  const b=await read(loader,0x8000,4096,"PARTITION_READ_2");check(same(a,b),"Partition reads differ");
+  line("PARTITION_READ_OK=1");
+  check(await hash(a)==="9af3af2b74e944337ba85f2b0027ee80df160579a1ab746ba0f95853f618cd60","Partition SHA-256 differs from accepted device");
+  const partitionMD5=await stage("PARTITION_MD5",()=>loader.flashMd5sum(0x8000,4096));
+  check(partitionMD5===md5(a),"Device MD5 differs from partition readback");
+  line("PARTITION_MD5_OK=1");
+  const first=await read(loader,0x10000,4096,"APP_SAMPLE");
+  check(same(first,previous.subarray(0,4096)),"Source application sample differs");
+  const sampleMD5=await stage("APP_SAMPLE_MD5",()=>loader.flashMd5sum(0x10000,4096));
+  check(sampleMD5===md5(first),"Device MD5 differs from app sample");
+  line("APP_SAMPLE_MD5_OK=1");
+  $("progress").value=50;
+  const sourceMD5=md5(previous),localMD5=md5(reference);
+  line("REFERENCE_MD5="+localMD5);
+  const liveMD5=await stage("APP_FULL_MD5",()=>loader.flashMd5sum(0x10000,previous.length));
+  line("DEVICE_MD5="+liveMD5);
+  check(/^[0-9a-f]{32}$/.test(liveMD5)&&liveMD5===sourceMD5,"Installed source MD5 mismatch");
+  const repeatMD5=await stage("APP_FULL_MD5_REPEAT",()=>loader.flashMd5sum(0x10000,previous.length));
+  check(repeatMD5===liveMD5,"Repeated full device MD5 mismatch");
+  line("APP_BYTES="+reference.length);
+  line("APP_MD5_MATCH=1");
+  const ota0=await read(loader,0xe000,4096,"OTADATA_0"),ota1=await read(loader,0xf000,4096,"OTADATA_1");
+  check(selectedApp0(ota0,ota1),"Cannot verify boot slot");line("OTA0_SELECTED_OK=1");
+  check(loader.IS_STUB===true&&!loader.secureDownloadMode,"Unsupported security mode");
+  const ef0=await stage("EFUSE_WORD0",()=>loader.readReg(0x3ff5a000));
+  const ef6=await stage("EFUSE_WORD6",()=>loader.readReg(0x3ff5a018));
+  check(Number.isInteger(ef0)&&Number.isInteger(ef6)&&((ef0>>>20)&0x7f)===0&&(ef6&0x30)===0,"Flash encryption or secure boot enabled; write blocked");
+  line("SECURITY_CHECK_OK=1");
+  const end=0x10000+reference.length, sectorEnd=Math.ceil(end/4096)*4096;
+  check(sectorEnd<=0x650000,"App would cross partition boundary");
+  const tail=await read(loader,sectorEnd-4096,4096,"LAST_SECTOR");
+  // Only the final target sector may change; verify its padding after write.
+  line("TARGET_SECTOR_END=0x"+sectorEnd.toString(16));
+  const ranges=[[0,0x10000]];
+  for(let p=sectorEnd;p<0x1000000;p+=0x400000)ranges.push([p,Math.min(0x400000,0x1000000-p)]);
+  async function snapshot(label){
+   const out=[];
+   for(let i=0;i<ranges.length;i++){
+    const [addr,n]=ranges[i];
+    const h=await stage(label+"_REGION_"+i,()=>loader.flashMd5sum(addr,n));
+    check(/^[0-9a-f]{32}$/.test(h),"Invalid protected region digest");
+    out.push(h);
+   }
+   return out;
+  }
+  const before=await snapshot("PROTECTED_BEFORE");
+  line("PROTECTED_BASELINE_OK=1");
+  $("target-label").textContent=(mode==="upgrade"?"v0.6.0 METEO":"v0.5.3.4 rollback")+" | "+reference.length+" B";
+  check(await requestWriteApproval(port),"Cancelled before write");
+  check($("consent").checked&&port.readable&&port.writable,"Approval or serial session invalid");
+  line("USER_APPROVAL_OK=1");
+  writeStarted=true;writeActive=true;line("WRITE_STARTED=1");line("WRITE_ADDRESS=0x10000");line("WRITE_BYTES="+reference.length);
+  await stage("WRITE_APP",()=>loader.writeFlash({fileArray:[{data:reference,address:0x10000}],flashMode:"keep",flashFreq:"keep",flashSize:"keep",eraseAll:false,compress:true,calculateMD5Hash:md5,reportProgress:(_,w,t)=>{$("progress").value=100*w/t;status.textContent="WRITING "+Math.floor(100*w/t)+"% — DO NOT DISCONNECT";}}),180000);
+  line("WRITE_RETURNED=1");
+  const afterMD5=await stage("POST_WRITE_MD5",()=>loader.flashMd5sum(0x10000,reference.length));
+  check(afterMD5===localMD5,"Post-write MD5 mismatch");
+  line("POST_WRITE_MD5_OK=1");
+  const postTail=await read(loader,sectorEnd-4096,4096,"POST_LAST_SECTOR");
+  check(same(postTail.subarray(0,end-(sectorEnd-4096)),reference.subarray(reference.length-(end-(sectorEnd-4096)))),"Last sector image bytes differ");
+  check(postTail.subarray(end-(sectorEnd-4096)).every(x=>x===255),"Last sector padding is not erased");
+  const after=await snapshot("PROTECTED_AFTER");
+  check(before.every((h,i)=>h===after[i]),"Flash outside target sectors changed");
+  line("PROTECTED_FLASH_OK=1");
+  writeVerified=true;writeActive=false;
+  $("progress").value=100;
+  await stage("RESET",()=>loader.after("hard_reset"));
+  passed=true;
+ }catch(e){line("ERROR="+e.message);status.textContent="STOP: "+e.message;if(writeStarted&&!writeVerified){line("RECOVERY_REQUIRED=1");requiresReload=true;}}
+ finally{
+  writeActive=false;
+  line("WRITE_VERIFIED="+Number(writeVerified));
+  try{await stage("DISCONNECT",()=>closePort(transport,port),12000);line("DISCONNECT_OK=1");}catch(e){line("DISCONNECT_OK=0");line("DISCONNECT_ERROR="+e.message);passed=false;requiresReload=true;status.textContent="Close tab and reconnect USB / Zamknij kartę i podłącz USB ponownie";}
+  
+  line("FLASH_WRITE_USED="+Number(writeStarted));line("FULL_ERASE_USED=0");line("METEO_UPDATE_OK="+Number(passed));line("===== KONIEC RAPORTU - "+(passed?"OK":"BLAD")+" =====");
+  if(passed)status.textContent="METEO_UPDATE_OK — app and protected regions verified / zapis zweryfikowany";
+  busy=false;controls();
+ }
+};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(log.textContent);}catch(e){status.textContent="Select and copy the report manually / zaznacz raport i skopiuj.";}};
+status.textContent=navigator.serial?"Ready / Gotowy":"Web Serial unavailable — Chrome or Edge required";
+$("mode").addEventListener("change",controls);$("zip").addEventListener("change",controls);$("consent").addEventListener("change",controls);$("app").addEventListener("change",controls);$("mac").addEventListener("input",controls);
+controls();
+</script></body></html>
