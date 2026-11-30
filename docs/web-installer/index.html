@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MultiPanel Web Flasher</title><link rel="stylesheet" href="../style.css">
 <body><nav><a href="../">Start / Home</a><a href="../backup-recovery/">Backup &amp; Recovery</a><a href="../config-generator/">Configuration</a><a href="https://github.com/sp7uto/multipanel-tools/wiki">Wiki</a></nav>
-<h1>MultiPanel Web Flasher v1.0</h1>
+<h1>MultiPanel Web Flasher v1.0.1</h1>
 <p>Automatyczna dystrybucja firmware / Automatic firmware delivery · APP ONLY · Chrome / Edge</p>
 <label>Urządzenie / Device <select id="device"><option value="m5paper-v1.1">M5Paper v1.1 — MultiPanel</option><option value="lilygo-t-display-s3">LilyGO T-Display S3 — Pocket Terminal</option></select></label>
 <label>Wersja / Firmware <select id="target" disabled></select></label>
 <button id="reload">Odśwież listę / Refresh list</button>
-<p id="asset-status" role="status">Loading catalog…</p><pre id="asset-info"></pre>
+<p id="catalog-status" role="status"></p><p id="asset-status" role="status">Loading catalog…</p><pre id="asset-info"></pre>
 <label>Prędkość / Speed <select id="baud"><option value="460800">460800 (accepted)</option></select></label>
 <label>Biblioteka / Library <select id="lib"><option value="0.7.1">esptool-js 0.7.1</option></select></label>
 <label>MAC urządzenia / Device MAC <input id="mac" placeholder="00:00:00:00:00:00" autocomplete="off"></label>
@@ -67,7 +67,9 @@ function validateTable(b){
  check(d.getUint16(expected.length*32,true)===0xebeb||d.getUint16(expected.length*32,true)===0xffff,"Unexpected additional partition");
 }
 let busy=false,requiresReload=false,writeActive=false,loading=false,seq=0,catalog=[],asset=null;
-const catalogBase="https://raw.githubusercontent.com/sp7uto/m5paper-multipanel/web-installer-assets/";
+const rawRoot="https://raw.githubusercontent.com/sp7uto/m5paper-multipanel/";
+const refApi="https://api.github.com/repos/sp7uto/m5paper-multipanel/git/ref/heads/web-installer-assets";
+let catalogCommit="";
 const macKey="multipanel-m5paper-v1.1-mac";
 window.addEventListener("beforeunload",e=>{if(writeActive){e.preventDefault();e.returnValue="";}});
 function controls(){
@@ -75,8 +77,16 @@ function controls(){
  $("target").disabled=busy||requiresReload||!catalog.some(x=>x.channel!=="rejected");
  $("run").disabled=busy||loading||requiresReload||!navigator.serial||!asset||!$("consent").checked||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test($("mac").value.trim());
 }
-async function fetchOk(path){
- const r=await fetch(catalogBase+path,{cache:"no-store",signal:AbortSignal.timeout(30000)});
+async function resolveCatalog(){
+ const r=await fetch(refApi+"?t="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(30000),headers:{Accept:"application/vnd.github+json"}});
+ check(r.ok,"GitHub catalog ref HTTP "+r.status+" — refresh later");
+ const j=await r.json();
+ check(j.ref==="refs/heads/web-installer-assets"&&j.object?.type==="commit"&&/^[0-9a-f]{40}$/.test(j.object.sha),"Invalid catalog ref");
+ return j.object.sha;
+}
+async function fetchOk(path,commit=catalogCommit){
+ check(/^[0-9a-f]{40}$/.test(commit),"Catalog commit missing");
+ const r=await fetch(rawRoot+commit+"/"+path,{cache:"no-store",signal:AbortSignal.timeout(30000)});
  check(r.ok,"HTTP "+r.status+" — publication pending / publikacja w toku");
  return r;
 }
@@ -89,31 +99,33 @@ function validateRecord(r){
  return r;
 }
 async function selectTarget(){
- const n=++seq;asset=null;loading=true;controls();$("asset-info").textContent="";
+ const n=++seq,commit=catalogCommit;asset=null;loading=true;controls();$("asset-info").textContent="";
  try{
   const r=catalog.find(x=>x.id===$("target").value&&x.channel!=="rejected");
   check(r,"No eligible firmware");
   $("asset-status").textContent="Pobieranie / Downloading "+r.version;
-  const app=new Uint8Array(await(await fetchOk(r.path)).arrayBuffer());
+  const app=new Uint8Array(await(await fetchOk(r.path,commit)).arrayBuffer());
   check(app.length===r.bytes&&app[0]===0xe9&&app[12]===0&&app[13]===0,"Wrong application");
   check(await hash(app)===r.sha256&&md5(app)===r.md5&&await hash(app.subarray(0,4096))===r.sampleSha256,"Application digest mismatch");
   if(n!==seq)return;
-  asset={record:r,app};
+  asset={record:r,app,commit};
   $("asset-info").textContent=r.version+" | "+(r.channel==="stable"?"STABLE / STABILNA":"TEST / ROZWOJOWA")+" | "+r.bytes+" B\nSHA256 "+r.sha256+"\nSource "+r.sourceCommit+" | CI "+r.runId;
   $("asset-status").textContent="FIRMWARE_SHA256_OK — ready / gotowe";
  }catch(e){if(n===seq)$("asset-status").textContent="STOP: "+e.message;}
  finally{if(n===seq){loading=false;controls();}}
 }
 async function loadCatalog(){
- const n=++seq;asset=null;catalog=[];loading=true;controls();$("asset-info").textContent="";$("target").replaceChildren();
+ const n=++seq;asset=null;catalog=[];catalogCommit="";loading=true;controls();$("asset-info").textContent="";$("catalog-status").textContent="";$("target").replaceChildren();
  $("asset-status").textContent="Pobieranie katalogu / Loading catalog";
  try{
-  const raw=await(await fetchOk("catalog.json")).text();check(raw.length<2000000,"Catalog too large");
+  const commit=await resolveCatalog();
+  const raw=await(await fetchOk("catalog.json",commit)).text();check(raw.length<2000000,"Catalog too large");
   const d=JSON.parse(raw);check(d.schema===1&&d.device==="m5paper-v1.1"&&Array.isArray(d.builds)&&d.builds.length>0&&d.builds.length<=1000,"Invalid catalog");
   const records=d.builds.map(validateRecord);
   check(new Set(records.map(r=>r.id)).size===records.length,"Duplicate catalog IDs");
   if(n!==seq)return;
-  catalog=records.sort((a,b)=>b.runId-a.runId);
+  catalogCommit=commit;catalog=records.sort((a,b)=>b.runId-a.runId);
+  $("catalog-status").textContent="CATALOG "+commit.slice(0,12)+" | "+catalog.filter(r=>r.channel!=="rejected").length+" versions | latest "+catalog.find(r=>r.channel!=="rejected")?.version;
   for(const r of catalog.filter(r=>r.channel!=="rejected")){
    const opt=document.createElement("option");opt.value=r.id;opt.textContent=r.version+" — "+(r.channel==="stable"?"STABLE":"TEST")+" — CI "+r.runId;$("target").append(opt);
   }
@@ -259,7 +271,7 @@ $("run").onclick=async()=>{
   port=await navigator.serial.requestPort();
   reference=selected.app;
   check(await hash(reference)===selected.record.sha256&&md5(reference)===selected.record.md5,"Target changed");
-  line("REFERENCE_SHA256_OK=1");line("TARGET_VERSION="+selected.record.version);line("TARGET_SHA256="+selected.record.sha256);line("TARGET_CI_RUN="+selected.record.runId);
+  line("REFERENCE_SHA256_OK=1");line("TARGET_VERSION="+selected.record.version);line("TARGET_SHA256="+selected.record.sha256);line("TARGET_CI_RUN="+selected.record.runId);line("CATALOG_COMMIT="+selected.commit);
   const lib=await stage("IMPORT",()=>import("https://unpkg.com/esptool-js@"+version+"/bundle.js"));
   transport=new lib.Transport(port,false);
   transport.disconnect=async()=>{await closePort(transport,port);};
